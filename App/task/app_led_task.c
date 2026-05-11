@@ -16,6 +16,7 @@
  */
 static LedDevice *s_led1_dev = NULL;
 static LedDevice *s_led2_dev = NULL;
+static LedDevice *s_led3_dev = NULL;
 /* Private function prototypes -----------------------------------------------*/
 
 static void app_led_task_entry(void *argument);
@@ -27,7 +28,8 @@ void app_led_task_start(void)
     /* 通过 Middleware 层创建 LED 设备 */
     s_led1_dev = led_create(BSP_LED_1);
     s_led2_dev = led_create(BSP_LED_2);
-    if (s_led1_dev == NULL || s_led2_dev == NULL) {
+    s_led3_dev = led_create(BSP_LED_3);
+    if (s_led1_dev == NULL || s_led2_dev == NULL || s_led3_dev == NULL) {
         /* 创建失败，不创建任务 */
         return;
     }
@@ -35,6 +37,7 @@ void app_led_task_start(void)
     /* 初始化 LED */
     led_init(s_led1_dev);
     led_init(s_led2_dev);
+    led_init(s_led3_dev);
 
     /* 创建 FreeRTOS Task（静态内存方式） */
     static StackType_t led_task_stack[128];
@@ -55,11 +58,12 @@ void app_led_task_start(void)
 static void app_led_task_entry(void *argument)
 {
     (void)argument;
-
+    led_set_duty(s_led3_dev, 50);  /* LED3 设置为 50% 占空比，自动启动 PWM */
     while (1) {
         /* 通过 Middleware 层 toggle LED */
         led_toggle(s_led1_dev);
         led_toggle(s_led2_dev);
+        led_toggle(s_led3_dev);
         osDelay(500);  /* 500ms */
     }
 }

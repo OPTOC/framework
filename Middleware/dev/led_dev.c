@@ -23,6 +23,7 @@ static void led_hw_init(void *priv);
 static void led_hw_toggle(void *priv);
 static void led_hw_on(void *priv);
 static void led_hw_off(void *priv);
+static void led_hw_set_duty(void *priv, uint32_t duty);
 
 /* Private variables --------------------------------------------------------*/
 
@@ -30,10 +31,11 @@ static void led_hw_off(void *priv);
  * @brief 硬件操作函数表（来自 BSP 层）
  */
 static const LedOps s_led_ops = {
-    .init    = led_hw_init,
-    .toggle  = led_hw_toggle,
-    .on      = led_hw_on,
-    .off     = led_hw_off,
+    .init     = led_hw_init,
+    .toggle   = led_hw_toggle,
+    .on       = led_hw_on,
+    .off      = led_hw_off,
+    .set_duty = led_hw_set_duty,
 };
 
 /**
@@ -109,5 +111,15 @@ static void led_hw_off(void *priv)
     const BspLedHwOps *hw_ops = bsp_led_get_hw_ops();
     if (hw_ops != NULL && hw_ops->off != NULL) {
         hw_ops->off(p->led_num);
+    }
+}
+
+static void led_hw_set_duty(void *priv, uint32_t duty)
+{
+    if (priv == NULL) return;
+    LedPriv *p = (LedPriv *)priv;
+    const BspLedHwOps *hw_ops = bsp_led_get_hw_ops();
+    if (hw_ops != NULL && hw_ops->set_duty != NULL) {
+        hw_ops->set_duty(p->led_num, duty);
     }
 }

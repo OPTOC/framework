@@ -23,8 +23,9 @@ extern "C" {
  * @note  平台实现层自行映射到具体 GPIO
  */
 typedef enum {
-    BSP_LED_1 = 0,
-    BSP_LED_2 = 1,
+    BSP_LED_1 = 0,   /* PA13 */
+    BSP_LED_2 = 1,   /* PA14 */
+    BSP_LED_3 = 2,   /* PA15 — PWM */
     BSP_LED_MAX
 } BspLedNum;
 
@@ -37,6 +38,7 @@ typedef struct {
     void (*toggle)(BspLedNum led);
     void (*on)(BspLedNum led);
     void (*off)(BspLedNum led);
+    void (*set_duty)(BspLedNum led, uint32_t duty);   /* PWM 占空比 0~100，自动启动 PWM */
 } BspLedHwOps;
 
 /**

@@ -25,6 +25,7 @@ typedef struct {
     void (*toggle)(void *priv);
     void (*on)(void *priv);
     void (*off)(void *priv);
+    void (*set_duty)(void *priv, uint32_t duty);   /* PWM 占空比 0~100，自动启动 */
 } LedOps;
 
 /**
@@ -97,6 +98,19 @@ static inline void led_init(LedDevice *dev)
 {
     if (dev != NULL && dev->ops != NULL && dev->ops->init != NULL) {
         dev->ops->init(dev->priv);
+    }
+}
+
+/**
+ * @brief  通过设备指针设置 PWM 占空比
+ * @param  dev:  LED 设备指针
+ * @param  duty: 占空比 0~100
+ * @retval None
+ */
+static inline void led_set_duty(LedDevice *dev, uint32_t duty)
+{
+    if (dev != NULL && dev->ops != NULL && dev->ops->set_duty != NULL) {
+        dev->ops->set_duty(dev->priv, duty);
     }
 }
 
