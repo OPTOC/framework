@@ -79,7 +79,12 @@ Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c \
 Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c \
 Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c \
 Core/Src/sysmem.c \
-Core/Src/syscalls.c  
+Core/Src/syscalls.c  \
+BSP/periph/bsp_led.c \
+BSP/periph/bsp_led_stm32.c \
+BSP/board/bsp_init.c \
+Middleware/dev/led_dev.c \
+App/task/app_led_task.c  
 
 # ASM sources
 ASM_SOURCES =  \
@@ -151,7 +156,12 @@ C_INCLUDES =  \
 -IMiddlewares/ST/STM32_USB_Device_Library/Core/Inc \
 -IMiddlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc \
 -IDrivers/CMSIS/Device/ST/STM32F4xx/Include \
--IDrivers/CMSIS/Include
+-IDrivers/CMSIS/Include \
+-IBSP/include \
+-IBSP/board \
+-IMiddleware/include \
+-IMiddleware/dev \
+-IApp/include
 
 
 # compile gcc flags
