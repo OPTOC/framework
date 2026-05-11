@@ -84,7 +84,11 @@ BSP/periph/bsp_led.c \
 BSP/periph/bsp_led_stm32.c \
 BSP/board/bsp_init.c \
 Middleware/dev/led_dev.c \
+BSP/periph/bsp_key.c \
+BSP/periph/bsp_key_stm32.c \
+Middleware/dev/key_dev.c \
 App/task/app_led_task.c \
+App/task/app_key_task.c \
 Core/Src/tim.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim_ex.c

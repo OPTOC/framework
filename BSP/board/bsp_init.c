@@ -7,6 +7,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "bsp_init.h"
 #include "bsp_led.h"
+#include "bsp_key.h"
 
 /* Exported functions --------------------------------------------------------*/
 
@@ -19,4 +20,7 @@ void bsp_board_init(void)
 {
     /* LED 平台初始化（注册硬件操作） */
     bsp_led_stm32_init();
+
+    /* 按键平台初始化（注册硬件操作） */
+    bsp_key_stm32_init();
 }
