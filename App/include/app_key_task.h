@@ -11,12 +11,13 @@ extern "C" {
 #endif
 
 /* Includes ------------------------------------------------------------------*/
+#include "bsp_key.h"
 
 /* Exported functions --------------------------------------------------------*/
 
 /**
  * @brief  启动按键任务
- * @note  创建 FreeRTOS Task，轮询按键，按下时 toggle LED1
+ * @note  注册 key_sys 事件回调，响应按键事件驱动 LED
  * @retval None
  */
 void app_key_task_start(void);

@@ -1,7 +1,8 @@
 /**
  * @file key_dev.h
  * @brief 按键设备抽象接口（C OOP 风格）
- * @note  通过函数指针表模拟多态，上层应用通过 KeyDevice* 操作按键
+ * @note  app 层通过 key_create() 获取 KeyDevice，key_sys 通过 key_set_event_callback() 注册回调
+ *        key_dev 本身不持有 ops（硬件操作由 key_sys 通过 gpio_read 函数指针直接管理）
  */
 
 #ifndef __KEY_DEV_H__
@@ -19,18 +20,10 @@ extern "C" {
 /* Exported types ------------------------------------------------------------*/
 
 /**
- * @brief 按键操作函数指针
- */
-typedef struct {
-    BspKeyState (*read)(void *priv);
-} KeyOps;
-
-/**
  * @brief 按键设备抽象
- * @note  包含操作函数表 + 私有数据，上层只通过此结构体操作按键
+ * @note  包含私有数据，上层只通过此结构体操作按键
  */
 typedef struct {
-    const KeyOps *ops;
     void *priv;
 } KeyDevice;
 
@@ -42,19 +35,6 @@ typedef struct {
  * @retval KeyDevice* 成功，NULL 失败
  */
 KeyDevice *key_create(BspKeyNum key_num);
-
-/**
- * @brief  通过设备指针读取按键状态
- * @param  dev: 按键设备指针
- * @retval BspKeyState 按键状态
- */
-static inline BspKeyState key_read(KeyDevice *dev)
-{
-    if (dev != NULL && dev->ops != NULL && dev->ops->read != NULL) {
-        return dev->ops->read(dev->priv);
-    }
-    return BSP_KEY_RELEASE;
-}
 
 #ifdef __cplusplus
 }

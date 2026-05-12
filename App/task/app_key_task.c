@@ -1,49 +1,48 @@
 /**
  * @file app_key_task.c
  * @brief App 层按键任务
- * @note  FreeRTOS Task，轮询读取按键，支持软件消抖，按下时 toggle LED1
+ * @note  FreeRTOS Task，监听 key_sys 事件回调，按键事件驱动 LED
  */
 
 #include "app_key_task.h"
-#include "key_dev.h"
 #include "led_dev.h"
+#include "key_dev.h"
+#include "key_sys.h"
 #include "cmsis_os.h"
-
-/* Private defines -----------------------------------------------------------*/
-
-#define KEY_DEBOUNCE_COUNT  3   /* 连续 N 次相同状态才认 */
-
-#define APP_KEY_TASK_DELAY   10  /* 轮询间隔 ms */
+#include <stdio.h>
 
 /* Private variables --------------------------------------------------------*/
-
-/**
- * @brief 按键设备句柄
- */
-static KeyDevice *s_key_dev = NULL;
 
 /**
  * @brief LED1 设备句柄
  */
 static LedDevice *s_led1_dev = NULL;
 
+static LedDevice *s_led3_dev = NULL;
+
 /* Private function prototypes -----------------------------------------------*/
 
 static void app_key_task_entry(void *argument);
+static void app_key_event_handler(uint8_t key_id, key_event_t event, void *user_data);
 
 /* Exported functions --------------------------------------------------------*/
 
 void app_key_task_start(void)
 {
-    s_key_dev = key_create(BSP_KEY_1);
     s_led1_dev = led_create(BSP_LED_1);
+    s_led3_dev = led_create(BSP_LED_3);
 
-    if (s_key_dev == NULL || s_led1_dev == NULL) {
+    if (s_led1_dev == NULL || s_led3_dev == NULL) {
         return;
     }
 
+    /* 注册 key_sys 全局回调（也可逐按键注册） */
+    for (BspKeyNum key = BSP_KEY_1; key < BSP_KEY_MAX; key++) {
+        key_set_event_callback((uint8_t)key, app_key_event_handler, NULL);
+    }
+
     /* 创建 FreeRTOS Task（静态内存方式） */
-    static StackType_t key_task_stack[128];
+    static StackType_t key_task_stack[256];
     static StaticTask_t key_task_buffer;
     osThreadAttr_t attr = {
         .name = "KeyTask",
@@ -58,30 +57,61 @@ void app_key_task_start(void)
 
 /* Private functions --------------------------------------------------------*/
 
+/**
+ * @brief  按键任务入口（定期调用 key_system_scan）
+ */
 static void app_key_task_entry(void *argument)
 {
     (void)argument;
-
-    BspKeyState last_state = BSP_KEY_RELEASE;
-    uint8_t debounce_count = 0;
-
     while (1) {
-        BspKeyState raw_state = key_read(s_key_dev);
+        key_system_scan();
+        osDelay(10);  /* 10ms 扫描间隔，匹配 KEY_SCAN_INTERVAL_MS_DEFAULT */
+    }
+}
 
-        if (raw_state == last_state) {
-            debounce_count++;
-            if (debounce_count >= KEY_DEBOUNCE_COUNT) {
-                /* 消抖完成，状态稳定 */
-                if (raw_state == BSP_KEY_PRESS) {
-                    led_toggle(s_led1_dev);  /* 按下时 toggle LED1 */
-                }
-            }
-        } else {
-            /* 状态变化，重新计数 */
-            last_state = raw_state;
-            debounce_count = 1;
-        }
+/* Private functions --------------------------------------------------------*/
 
-        osDelay(APP_KEY_TASK_DELAY);
+/**
+ * @brief  按键事件处理回调（由 key_sys 在扫描线程中调用）
+ * @note  此函数在 key_sys 扫描上下文中执行，避免在回调中执行阻塞操作
+ */
+static void app_key_event_handler(uint8_t key_id, key_event_t event, void *user_data)
+{
+    (void)user_data;
+    // printf("[KEY-APP] key=%u event=%s\r\n", key_id, key_event_to_string(event));
+
+    switch (event) {
+        case KEY_EVENT_SINGLE_CLICK:
+            /* 单击 toggle LED1 */
+            led_toggle(s_led1_dev);
+            printf("[KEY-APP] KEY_EVENT_SINGLE_CLICK: Toggle LED1\r\n");
+            break;
+
+        case KEY_EVENT_DOUBLE_CLICK:
+            /* 双击 toggle LED3 */
+            led_toggle(s_led3_dev);
+            printf("[KEY-APP] KEY_EVENT_DOUBLE_CLICK: Toggle LED3\r\n");
+            break;
+
+        case KEY_EVENT_LONG_PRESS_TRIGGER:
+            /* 长按触发：LED1 亮 */
+            led_on(s_led1_dev);
+            printf("[KEY-APP] KEY_EVENT_LONG_PRESS_TRIGGER: LED1 ON\r\n");
+            break;
+
+        case KEY_EVENT_LONG_PRESS:
+            /* 长按释放：LED1 灭 */
+            led_off(s_led1_dev);
+            printf("[KEY-APP] KEY_EVENT_LONG_PRESS: LED1 OFF\r\n");
+            break;
+
+        case KEY_EVENT_SINGLE_LONG_PRESS:
+            /* 单击后长按释放：LED3 亮 */
+            led_on(s_led3_dev);
+            printf("[KEY-APP] KEY_EVENT_SINGLE_LONG_PRESS: LED3 ON\r\n");
+            break;
+
+        default:
+            break;
     }
 }

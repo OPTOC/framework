@@ -1,33 +1,23 @@
 /**
  * @file key_dev.c
- * @brief 按键设备通用实现
- * @note  平台无关：组合 BSP 层，不引用任何 HAL
- *        移植时：此文件不动
+ * @brief 按键设备抽象层
+ * @note  透传 key_sys 事件回调，不做硬件轮询
+ *        app 层通过 key_create() 获取设备，设备持有的 priv 即 key_instance_t*
  */
 
 #include "key_dev.h"
+#include "key_sys.h"
 
 /* Private types ------------------------------------------------------------*/
 
 /**
- * @brief 按键私有数据（通用）
+ * @brief 按键私有数据（持有 key_instance_t 指针）
  */
 typedef struct {
-    BspKeyNum key_num;
+    key_instance_t *key_instance;
 } KeyPriv;
 
-/* Private function prototypes -----------------------------------------------*/
-
-static BspKeyState key_hw_read(void *priv);
-
 /* Private variables --------------------------------------------------------*/
-
-/**
- * @brief 硬件操作函数表
- */
-static const KeyOps s_key_ops = {
-    .read = key_hw_read,
-};
 
 /**
  * @brief 按键设备实例
@@ -41,29 +31,20 @@ static KeyPriv s_key_priv[BSP_KEY_MAX] = {0};
 
 /* Exported functions --------------------------------------------------------*/
 
+/**
+ * @brief  按键设备创建（由 key_sys 外部提供 key_instance_t）
+ * @param  key_num: 按键编号
+ * @retval KeyDevice* 成功，NULL 失败
+ */
 KeyDevice *key_create(BspKeyNum key_num)
 {
     if (key_num >= BSP_KEY_MAX) {
         return NULL;
     }
 
-    s_key_priv[key_num].key_num = key_num;
+    s_key_priv[key_num].key_instance = NULL;
 
-    s_key_dev[key_num].ops  = &s_key_ops;
     s_key_dev[key_num].priv = &s_key_priv[key_num];
 
     return &s_key_dev[key_num];
-}
-
-/* Private functions --------------------------------------------------------*/
-
-static BspKeyState key_hw_read(void *priv)
-{
-    if (priv == NULL) return BSP_KEY_RELEASE;
-    KeyPriv *p = (KeyPriv *)priv;
-    const BspKeyHwOps *hw_ops = bsp_key_get_hw_ops();
-    if (hw_ops != NULL && hw_ops->read != NULL) {
-        return hw_ops->read(p->key_num);
-    }
-    return BSP_KEY_RELEASE;
 }
