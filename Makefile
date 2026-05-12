@@ -80,6 +80,7 @@ Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c \
 Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c \
 Core/Src/sysmem.c \
 Core/Src/syscalls.c \
+Core/Src/usbd_printf.c \
 BSP/periph/bsp_led.c \
 BSP/periph/bsp_led_stm32.c \
 BSP/board/bsp_init.c \
@@ -87,6 +88,7 @@ Middleware/dev/led_dev.c \
 BSP/periph/bsp_key.c \
 BSP/periph/bsp_key_stm32.c \
 Middleware/dev/key_dev.c \
+Middleware/protocol/key_sys.c \
 App/task/app_led_task.c \
 App/task/app_key_task.c \
 Core/Src/tim.c \
@@ -168,6 +170,7 @@ C_INCLUDES =  \
 -IBSP/board \
 -IMiddleware/include \
 -IMiddleware/dev \
+-IMiddleware/protocol \
 -IApp/include
 
 
