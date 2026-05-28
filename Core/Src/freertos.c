@@ -25,6 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_led.h"
 
 /* USER CODE END Includes */
 
@@ -45,6 +46,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+static app_led_t led_ctrl;
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -116,11 +118,17 @@ void StartDefaultTask(void *argument)
 {
   /* init code for USB_DEVICE */
   MX_USB_DEVICE_Init();
+
   /* USER CODE BEGIN StartDefaultTask */
+  /* 初始化 LED 应用 */
+  app_led_init(&led_ctrl);
+
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    /* 更新 LED 状态（1Hz 翻转） */
+    app_led_update(&led_ctrl);
+    osDelay(10);  /* 10ms 周期 */
   }
   /* USER CODE END StartDefaultTask */
 }
