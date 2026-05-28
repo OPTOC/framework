@@ -19,9 +19,9 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "cmsis_os.h"
-#include "usart.h"
 #include "usb_device.h"
-#include "gpio.h"
+#include "bsp_board.h"
+#include "mw.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -89,8 +89,8 @@ int main(void)
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
-  MX_GPIO_Init();
-  MX_USART1_UART_Init();
+  bsp_board_init();
+  mw_init();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */

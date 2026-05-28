@@ -37,9 +37,12 @@ BUILD_DIR = build
 # C sources
 C_SOURCES =  \
 Core/Src/main.c \
-Core/Src/gpio.c \
 Core/Src/freertos.c \
-Core/Src/usart.c \
+BSP/bsp_gpio.c \
+BSP/bsp_uart.c \
+BSP/board/bsp_board.c \
+Middleware/platform/mw_stm32.c \
+APP/app_led.c \
 Core/Src/stm32f4xx_it.c \
 Core/Src/stm32f4xx_hal_msp.c \
 USB_DEVICE/App/usb_device.c \
@@ -141,6 +144,11 @@ AS_INCLUDES =  \
 # C includes
 C_INCLUDES =  \
 -ICore/Inc \
+-IBSP \
+-IBSP/board \
+-IMiddleware \
+-IMiddleware/platform \
+-IAPP \
 -IUSB_DEVICE/App \
 -IUSB_DEVICE/Target \
 -IDrivers/STM32F4xx_HAL_Driver/Inc \
