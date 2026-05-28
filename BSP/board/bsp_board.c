@@ -21,6 +21,9 @@ bsp_gpio_dev btn_user_dev = NULL;
 /* 调试串口设备 */
 bsp_uart_dev uart_debug_dev = NULL;
 
+/* UART2 设备 */
+bsp_uart_dev uart2_dev = NULL;
+
 /* ============================================================
  * 内部函数
  * ============================================================ */
@@ -104,7 +107,7 @@ static bsp_ret_t bsp_gpio_init_board(void)
  */
 static bsp_ret_t bsp_uart_init_board(void)
 {
-    /* 配置调试串口 */
+    /* 配置调试串口 UART1 */
     bsp_uart_config_t uart_config = {
         .instance       = BSP_UART_DEBUG,
         .baudrate      = 115200,
@@ -120,6 +123,13 @@ static bsp_ret_t bsp_uart_init_board(void)
     };
     uart_debug_dev = bsp_uart_init(&uart_config);
     if (uart_debug_dev == NULL) {
+        return BSP_ERR;
+    }
+
+    /* 配置 UART2 */
+    uart_config.instance = BSP_UART2;
+    uart2_dev = bsp_uart_init(&uart_config);
+    if (uart2_dev == NULL) {
         return BSP_ERR;
     }
 
@@ -157,6 +167,11 @@ bsp_ret_t bsp_board_init(void)
 bsp_uart_dev bsp_board_get_debug_uart(void)
 {
     return uart_debug_dev;
+}
+
+bsp_uart_dev bsp_board_get_uart2(void)
+{
+    return uart2_dev;
 }
 
 bsp_gpio_dev bsp_board_get_led_status(void)

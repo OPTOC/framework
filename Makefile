@@ -43,6 +43,7 @@ BSP/bsp_uart.c \
 BSP/board/bsp_board.c \
 Middleware/platform/mw_stm32.c \
 APP/app_led.c \
+APP/app_uart.c \
 Core/Src/stm32f4xx_it.c \
 Core/Src/stm32f4xx_hal_msp.c \
 USB_DEVICE/App/usb_device.c \

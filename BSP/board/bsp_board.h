@@ -24,6 +24,9 @@ extern bsp_gpio_dev btn_user_dev;
 /* 调试串口设备 */
 extern bsp_uart_dev uart_debug_dev;
 
+/* UART2 设备 */
+extern bsp_uart_dev uart2_dev;
+
 /* ============================================================
  * 函数接口
  * ============================================================ */
@@ -39,6 +42,12 @@ bsp_ret_t bsp_board_init(void);
  * @return UART 设备句柄
  */
 bsp_uart_dev bsp_board_get_debug_uart(void);
+
+/**
+ * @brief 获取 UART2 设备
+ * @return UART 设备句柄
+ */
+bsp_uart_dev bsp_board_get_uart2(void);
 
 /**
  * @brief 获取状态 LED 设备

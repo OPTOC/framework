@@ -8,6 +8,7 @@
 #define MW_H
 
 #include "app.h"
+#include <stdarg.h>
 
 /* ============================================================
  * 抽象设备类型
@@ -83,6 +84,38 @@ mw_dev_t mw_get_led_error(void);
 mw_dev_t mw_get_btn_user(void);
 
 /* ============================================================
+ * UART 设备操作
+ * ============================================================ */
+
+/**
+ * @brief 获取调试串口设备
+ * @return UART 设备句柄
+ */
+mw_dev_t mw_get_uart_debug(void);
+
+/**
+ * @brief 获取 UART2 设备
+ * @return UART 设备句柄
+ */
+mw_dev_t mw_get_uart2(void);
+
+/**
+ * @brief UART 发送字符串（阻塞）
+ * @param dev   UART 设备句柄
+ * @param str   字符串
+ * @param len   字符串长度（不含终止符）
+ * @return 成功返回 APP_OK
+ */
+app_ret_t mw_uart_send_string(mw_dev_t dev, const char *str, size_t len);
+
+/**
+ * @brief UART 发送字节
+ * @param dev UART 设备句柄
+ * @param ch  字节
+ */
+void mw_uart_send_char(mw_dev_t dev, char ch);
+
+/* ============================================================
  * 时间接口
  * ============================================================ */
 
@@ -107,5 +140,33 @@ uint64_t mw_time_get_us(void);
  * @details 由 BSP 层在 bsp_board_init() 后调用，填充设备映射
  */
 void mw_init(void);
+
+/* ============================================================
+ * printf 重定向配置
+ * ============================================================ */
+
+/**
+ * @brief printf 输出设备选择
+ * @details 在 platform 头文件中定义 MW_PRINTF_UART 选择 printf 使用的 UART
+ *
+ * 可选值:
+ *   MW_PRINTF_UART1 - 使用 UART1 (PA9/PA10)
+ *   MW_PRINTF_UART2 - 使用 UART2 (PA2/PA3)
+ *   MW_PRINTF_NONE  - 禁用 printf 重定向
+ */
+#ifndef MW_PRINTF_UART
+#define MW_PRINTF_UART  MW_PRINTF_UART2  /* 默认使用 UART2 */
+#endif
+
+#define MW_PRINTF_UART1  1
+#define MW_PRINTF_UART2  2
+#define MW_PRINTF_NONE   0
+
+/**
+ * @brief printf 风格函数
+ * @param fmt 格式化字符串
+ * @return 输出的字符数
+ */
+int mw_printf(const char *fmt, ...);
 
 #endif /* MW_H */

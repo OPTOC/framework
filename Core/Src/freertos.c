@@ -26,6 +26,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app_led.h"
+#include "app_uart.h"
 
 /* USER CODE END Includes */
 
@@ -47,6 +48,7 @@
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
 static app_led_t led_ctrl;
+static app_uart_t uart_ctrl;
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -123,11 +125,18 @@ void StartDefaultTask(void *argument)
   /* 初始化 LED 应用 */
   app_led_init(&led_ctrl);
 
+  /* 初始化 UART 应用 - 1Hz 发送 Hello World! */
+  app_uart_init(&uart_ctrl, "Hello World!\r\n");
+
   /* Infinite loop */
   for(;;)
   {
     /* 更新 LED 状态（1Hz 翻转） */
     app_led_update(&led_ctrl);
+
+    /* 更新 UART 发送（1Hz 发送） */
+    app_uart_update(&uart_ctrl);
+
     osDelay(10);  /* 10ms 周期 */
   }
   /* USER CODE END StartDefaultTask */

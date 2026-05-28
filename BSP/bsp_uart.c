@@ -8,6 +8,84 @@
 #include <string.h>
 
 /* ============================================================
+ * UART GPIO 复用配置表
+ * ============================================================ */
+
+/**
+ * @brief UART GPIO 配置
+ */
+typedef struct {
+    GPIO_TypeDef  *tx_port;      /* TX 端口 */
+    uint16_t      tx_pin;         /* TX 引脚 */
+    uint8_t       tx_af;          /* TX 复用功能 */
+    GPIO_TypeDef  *rx_port;      /* RX 端口 */
+    uint16_t      rx_pin;         /* RX 引脚 */
+    uint8_t       rx_af;          /* RX 复用功能 */
+} uart_gpio_config_t;
+
+/**
+ * @brief 获取 UART GPIO 配置
+ */
+static const uart_gpio_config_t *bsp_uart_get_gpio_config(USART_TypeDef *instance)
+{
+    static const uart_gpio_config_t configs[] = {
+        /* UART1: PA9=TX, PA10=RX (或 PB6/PB7) */
+        {GPIOA, GPIO_PIN_9, GPIO_AF7_USART1, GPIOB, GPIO_PIN_7, GPIO_AF7_USART1},
+        /* UART2: PA2=TX, PA3=RX */
+        {GPIOA, GPIO_PIN_2, GPIO_AF7_USART2, GPIOA, GPIO_PIN_3, GPIO_AF7_USART2},
+        /* UART3: PB10=TX, PB11=RX */
+        {GPIOB, GPIO_PIN_10, GPIO_AF7_USART3, GPIOB, GPIO_PIN_11, GPIO_AF7_USART3},
+        /* UART4: PC10=TX, PC11=RX */
+        {GPIOC, GPIO_PIN_10, GPIO_AF8_UART4, GPIOC, GPIO_PIN_11, GPIO_AF8_UART4},
+        /* UART5: PC12=TX, PD2=RX */
+        {GPIOC, GPIO_PIN_12, GPIO_AF8_UART5, GPIOD, GPIO_PIN_2, GPIO_AF8_UART5},
+        /* USART6: PC6=TX, PC7=RX */
+        {GPIOC, GPIO_PIN_6, GPIO_AF8_USART6, GPIOC, GPIO_PIN_7, GPIO_AF8_USART6},
+    };
+
+    if (instance == USART1) return &configs[0];
+    if (instance == USART2) return &configs[1];
+    if (instance == USART3) return &configs[2];
+    if (instance == UART4)  return &configs[3];
+    if (instance == UART5)  return &configs[4];
+    if (instance == USART6) return &configs[5];
+    return NULL;
+}
+
+/**
+ * @brief 配置 UART GPIO 引脚
+ */
+static void bsp_uart_config_gpio(USART_TypeDef *instance)
+{
+    const uart_gpio_config_t *gpio_config = bsp_uart_get_gpio_config(instance);
+    if (gpio_config == NULL) {
+        return;
+    }
+
+    GPIO_InitTypeDef gpio_init = {0};
+
+    /* 使能 GPIO 时钟 */
+    BSP_GPIO_CLK_ENABLE(gpio_config->tx_port);
+    BSP_GPIO_CLK_ENABLE(gpio_config->rx_port);
+
+    /* 配置 TX 引脚 */
+    gpio_init.Pin       = gpio_config->tx_pin;
+    gpio_init.Mode      = GPIO_MODE_AF_PP;
+    gpio_init.Pull      = GPIO_NOPULL;
+    gpio_init.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio_init.Alternate = gpio_config->tx_af;
+    HAL_GPIO_Init(gpio_config->tx_port, &gpio_init);
+
+    /* 配置 RX 引脚 */
+    gpio_init.Pin       = gpio_config->rx_pin;
+    gpio_init.Mode      = GPIO_MODE_AF_PP;
+    gpio_init.Pull      = GPIO_NOPULL;
+    gpio_init.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio_init.Alternate = gpio_config->rx_af;
+    HAL_GPIO_Init(gpio_config->rx_port, &gpio_init);
+}
+
+/* ============================================================
  * 内部类型定义
  * ============================================================ */
 
@@ -186,6 +264,9 @@ bsp_uart_dev bsp_uart_init(const bsp_uart_config_t *config)
 
     /* 使能时钟 */
     BSP_UART_CLK_ENABLE(config->instance);
+
+    /* 配置 GPIO 复用功能 */
+    bsp_uart_config_gpio(config->instance);
 
     /* 配置 UART 参数 */
     dev->handle.Instance        = config->instance;

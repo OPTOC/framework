@@ -33,6 +33,13 @@
 #define BSP_UART_DEBUG_RX_PORT GPIOB
 #define BSP_UART_DEBUG_RX_PIN  GPIO_PIN_7
 
+/* UART2 - 串口2 (PA2=TX, PA3=RX) */
+#define BSP_UART2              USART2
+#define BSP_UART2_TX_PORT      GPIOA
+#define BSP_UART2_TX_PIN       GPIO_PIN_2
+#define BSP_UART2_RX_PORT      GPIOA
+#define BSP_UART2_RX_PIN       GPIO_PIN_3
+
 /* ============================================================
  * SPI 外设定义 (预留)
  * ============================================================ */
