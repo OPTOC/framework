@@ -62,7 +62,7 @@ void mw_gpio_write(mw_dev_t dev, mw_gpio_state_t state);
 void mw_gpio_toggle(mw_dev_t dev);
 
 /* ============================================================
- * 设备获取接口（由 BSP 平台实现填充）
+ * 设备获取接口（由平台实现）
  * ============================================================ */
 
 /**
@@ -132,22 +132,11 @@ app_time_t mw_time_get_ms(void);
 uint64_t mw_time_get_us(void);
 
 /* ============================================================
- * Middleware 层初始化
- * ============================================================ */
-
-/**
- * @brief Middleware 层初始化
- * @details 由 BSP 层在 bsp_board_init() 后调用，填充设备映射
- */
-void mw_init(void);
-
-/* ============================================================
  * printf 重定向配置
  * ============================================================ */
 
 /**
  * @brief printf 输出设备选择
- * @details 在 platform 头文件中定义 MW_PRINTF_UART 选择 printf 使用的 UART
  *
  * 可选值:
  *   MW_PRINTF_UART1 - 使用 UART1 (PA9/PA10)
@@ -168,5 +157,15 @@ void mw_init(void);
  * @return 输出的字符数
  */
 int mw_printf(const char *fmt, ...);
+
+/* ============================================================
+ * Middleware 层初始化
+ * ============================================================ */
+
+/**
+ * @brief Middleware 层初始化
+ * @details 由 BSP 层在 bsp_board_init() 后调用，填充设备映射
+ */
+void mw_init(void);
 
 #endif /* MW_H */

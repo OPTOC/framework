@@ -41,7 +41,12 @@ Core/Src/freertos.c \
 BSP/bsp_gpio.c \
 BSP/bsp_uart.c \
 BSP/board/bsp_board.c \
+BSP/board/bsp_gpio_board.c \
+BSP/board/bsp_uart_board.c \
 Middleware/platform/mw_stm32.c \
+Middleware/platform/mw_gpio_stm32.c \
+Middleware/platform/mw_uart_stm32.c \
+Middleware/platform/mw_time_stm32.c \
 APP/app_led.c \
 APP/app_uart.c \
 Core/Src/stm32f4xx_it.c \
