@@ -29,3 +29,8 @@ void mw_time_stm32_init(void)
 {
     /* 时间接口无需初始化，HAL_GetTick() 在 HAL_Init() 时已配置 */
 }
+
+void mw_time_delay_ms(uint32_t ms)
+{
+    HAL_Delay(ms);
+}

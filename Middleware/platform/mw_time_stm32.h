@@ -17,4 +17,10 @@
  */
 void mw_time_stm32_init(void);
 
+/**
+ * @brief 毫秒延时（基于 HAL_Delay）
+ * @param ms 延时毫秒数
+ */
+void mw_time_delay_ms(uint32_t ms);
+
 #endif /* MW_TIME_STM32_H */
