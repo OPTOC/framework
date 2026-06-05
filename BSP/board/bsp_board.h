@@ -11,6 +11,8 @@
 #include "bsp_uart_board.h"
 #include "bsp_pwm_board.h"
 #include "bsp_adc_board.h"
+#include "bsp_i2c_board.h"
+#include "bsp_spi_board.h"
 
 /* ============================================================
  * 函数接口

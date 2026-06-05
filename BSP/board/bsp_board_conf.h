@@ -80,12 +80,68 @@
 #define BSP_ADC1_DMA_CHANNEL      0U
 
 /* ============================================================
- * SPI 外设定义 (预留)
+ * I2C 外设定义
  * ============================================================ */
 
+/* I2C1 - 传感器总线 (PB8=SCL, PB9=SDA) */
+#define BSP_I2C1                 I2C1
+#define BSP_I2C1_SCL_PORT        GPIOB
+#define BSP_I2C1_SCL_PIN         GPIO_PIN_8
+#define BSP_I2C1_SDA_PORT        GPIOB
+#define BSP_I2C1_SDA_PIN         GPIO_PIN_9
+
+/* I2C1 DMA (DMA1 Stream 6 Ch1 = TX, Stream 0 Ch1 = RX) */
+#define BSP_I2C1_DMA             DMA1
+#define BSP_I2C1_DMA_STREAM_TX   DMA1_Stream6
+#define BSP_I2C1_DMA_STREAM_RX   DMA1_Stream0
+#define BSP_I2C1_DMA_CHANNEL     DMA_CHANNEL_1
+
+/* I2C2 - 备用 (PB10=SCL, PB11=SDA) */
+#define BSP_I2C2                 I2C2
+#define BSP_I2C2_SCL_PORT        GPIOB
+#define BSP_I2C2_SCL_PIN         GPIO_PIN_10
+#define BSP_I2C2_SDA_PORT        GPIOB
+#define BSP_I2C2_SDA_PIN         GPIO_PIN_11
+
+#define BSP_I2C2_DMA             DMA1
+#define BSP_I2C2_DMA_STREAM_TX   DMA1_Stream7
+#define BSP_I2C2_DMA_STREAM_RX   DMA1_Stream3
+#define BSP_I2C2_DMA_CHANNEL     DMA_CHANNEL_7
+
 /* ============================================================
- * I2C 外设定义 (预留)
+ * SPI 外设定义
  * ============================================================ */
+
+/* SPI1 - 主传感器 (PA5=SCK, PA6=MISO, PA7=MOSI, MPU_CS=PA4) */
+#define BSP_SPI1                 SPI1
+#define BSP_SPI1_SCK_PORT        GPIOA
+#define BSP_SPI1_SCK_PIN         GPIO_PIN_5
+#define BSP_SPI1_MISO_PORT       GPIOA
+#define BSP_SPI1_MISO_PIN        GPIO_PIN_6
+#define BSP_SPI1_MOSI_PORT       GPIOA
+#define BSP_SPI1_MOSI_PIN        GPIO_PIN_7
+#define BSP_SPI1_CS_PORT         GPIOA       /* MPU 片选 PA4 */
+#define BSP_SPI1_CS_PIN          GPIO_PIN_4
+
+/* SPI1 DMA (DMA2 Stream 3 Ch3 = TX, Stream 0 Ch3 = RX) */
+#define BSP_SPI1_DMA             DMA2
+#define BSP_SPI1_DMA_STREAM_TX   DMA2_Stream3
+#define BSP_SPI1_DMA_STREAM_RX   DMA2_Stream0
+#define BSP_SPI1_DMA_CHANNEL     DMA_CHANNEL_3
+
+/* SPI2 - 备用 (PB13=SCK, PB14=MISO, PB15=MOSI) */
+#define BSP_SPI2                 SPI2
+#define BSP_SPI2_SCK_PORT        GPIOB
+#define BSP_SPI2_SCK_PIN         GPIO_PIN_13
+#define BSP_SPI2_MISO_PORT       GPIOB
+#define BSP_SPI2_MISO_PIN        GPIO_PIN_14
+#define BSP_SPI2_MOSI_PORT       GPIOB
+#define BSP_SPI2_MOSI_PIN        GPIO_PIN_15
+
+#define BSP_SPI2_DMA             DMA1
+#define BSP_SPI2_DMA_STREAM_TX   DMA1_Stream4
+#define BSP_SPI2_DMA_STREAM_RX   DMA1_Stream3
+#define BSP_SPI2_DMA_CHANNEL     DMA_CHANNEL_0
 
 /* ============================================================
  * DMA 通道定义
@@ -105,6 +161,9 @@
 #define BSP_NVIC_PRIORITY_GPIO_EXTI 7
 #define BSP_NVIC_PRIORITY_TIM       5
 #define BSP_NVIC_PRIORITY_ADC       5
+#define BSP_NVIC_PRIORITY_SPI       5
+#define BSP_NVIC_PRIORITY_I2C_EV    5
+#define BSP_NVIC_PRIORITY_I2C_ER    5
 
 /* ============================================================
  * 系统时钟配置
@@ -166,6 +225,20 @@
     if ((instance) == ADC1) __HAL_RCC_ADC1_CLK_ENABLE(); \
     else if ((instance) == ADC2) __HAL_RCC_ADC2_CLK_ENABLE(); \
     else if ((instance) == ADC3) __HAL_RCC_ADC3_CLK_ENABLE(); \
+} while (0)
+
+/* SPI 时钟 */
+#define BSP_SPI_CLK_ENABLE(instance) do { \
+    if ((instance) == SPI1) __HAL_RCC_SPI1_CLK_ENABLE(); \
+    else if ((instance) == SPI2) __HAL_RCC_SPI2_CLK_ENABLE(); \
+    else if ((instance) == SPI3) __HAL_RCC_SPI3_CLK_ENABLE(); \
+} while (0)
+
+/* I2C 时钟 */
+#define BSP_I2C_CLK_ENABLE(instance) do { \
+    if ((instance) == I2C1) __HAL_RCC_I2C1_CLK_ENABLE(); \
+    else if ((instance) == I2C2) __HAL_RCC_I2C2_CLK_ENABLE(); \
+    else if ((instance) == I2C3) __HAL_RCC_I2C3_CLK_ENABLE(); \
 } while (0)
 
 #endif /* BSP_BOARD_CONF_H */
