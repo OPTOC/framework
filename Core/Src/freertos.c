@@ -29,6 +29,7 @@
 #include "app_uart.h"
 #include "app_pwm.h"
 #include "app_adc.h"
+#include "app_imu.h"
 
 /* USER CODE END Includes */
 
@@ -53,13 +54,14 @@ static app_led_t led_ctrl;
 static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
+static app_imu_t imu_ctrl;
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
-  .stack_size = 128 * 4,
+  .stack_size = 512 * 4,  /* 2048 bytes: vsnprintf + 5 个 app + FreeRTOS 开销 */
   .priority = (osPriority_t) osPriorityNormal,
 };
 
@@ -126,11 +128,15 @@ void StartDefaultTask(void *argument)
   MX_USB_DEVICE_Init();
 
   /* USER CODE BEGIN StartDefaultTask */
+  early_heartbeat_toggle();  /* 阶段 5: 任务入口 */
+
   /* 初始化 LED 应用 */
   app_led_init(&led_ctrl);
+  early_heartbeat_toggle();  /* 阶段 6: app_led_init 完成 */
 
   /* 初始化 UART 应用 - 1Hz 发送 Hello World! */
   app_uart_init(&uart_ctrl, "Hello World!\r\n");
+  early_heartbeat_toggle();  /* 阶段 7: app_uart_init 完成 */
 
   /* 初始化 PWM Sweep - 0→100→0% 循环，步进2%，50ms间隔 */
   app_pwm_sweep_init(&pwm_ctrl, 2, 50);
@@ -138,9 +144,17 @@ void StartDefaultTask(void *argument)
   /* 初始化 ADC 采样 - 10Hz 打印 3 通道 */
   app_adc_init(&adc_ctrl, 100);
 
+  /* 初始化 IMU 应用 - 10Hz 打印陀螺/加速度/温度 */
+  app_imu_init(&imu_ctrl);
+  early_heartbeat_toggle();  /* 阶段 8: app_imu_init 完成 */
+
   /* Infinite loop */
   for(;;)
   {
+    /* 心跳 toggle（约 50Hz 用 PA0） */
+    static uint32_t tick = 0;
+    if ((++tick & 0x1F) == 0) early_heartbeat_toggle();
+
     /* 更新 LED 状态（1Hz 翻转） */
     app_led_update(&led_ctrl);
 
@@ -152,6 +166,9 @@ void StartDefaultTask(void *argument)
 
     /* 更新 ADC 采样（10Hz 打印） */
     app_adc_update(&adc_ctrl);
+
+    /* 更新 IMU 读取（10Hz 打印） */
+    app_imu_update(&imu_ctrl);
 
     osDelay(10);  /* 10ms 周期 */
   }

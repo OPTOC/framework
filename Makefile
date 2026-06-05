@@ -42,21 +42,29 @@ BSP/bsp_gpio.c \
 BSP/bsp_uart.c \
 BSP/bsp_pwm.c \
 BSP/bsp_adc.c \
+BSP/bsp_i2c.c \
+BSP/bsp_spi.c \
 BSP/board/bsp_board.c \
 BSP/board/bsp_gpio_board.c \
 BSP/board/bsp_uart_board.c \
 BSP/board/bsp_pwm_board.c \
 BSP/board/bsp_adc_board.c \
+BSP/board/bsp_i2c_board.c \
+BSP/board/bsp_spi_board.c \
 Middleware/platform/mw_stm32.c \
 Middleware/platform/mw_gpio_stm32.c \
 Middleware/platform/mw_uart_stm32.c \
 Middleware/platform/mw_time_stm32.c \
 Middleware/platform/mw_pwm_stm32.c \
 Middleware/platform/mw_adc_stm32.c \
+Middleware/platform/mw_spi_stm32.c \
+Middleware/platform/mw_imu_stm32.c \
+Middleware/device/imu/icm42688.c \
 APP/app_led.c \
 APP/app_uart.c \
 APP/app_pwm.c \
 APP/app_adc.c \
+APP/app_imu.c \
 Core/Src/stm32f4xx_it.c \
 Core/Src/stm32f4xx_hal_msp.c \
 USB_DEVICE/App/usb_device.c \
@@ -82,6 +90,9 @@ Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_exti.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_tim.c \
 Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_adc.c \
+Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c \
+Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c_ex.c \
+Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_spi.c \
 Core/Src/system_stm32f4xx.c \
 Middlewares/Third_Party/FreeRTOS/Source/croutine.c \
 Middlewares/Third_Party/FreeRTOS/Source/event_groups.c \
@@ -164,6 +175,8 @@ C_INCLUDES =  \
 -IBSP/board \
 -IMiddleware \
 -IMiddleware/platform \
+-IMiddleware/device \
+-IMiddleware/device/imu \
 -IAPP \
 -IUSB_DEVICE/App \
 -IUSB_DEVICE/Target \
@@ -199,8 +212,8 @@ CFLAGS += -MMD -MP -MF"$(@:%.o=%.d)"
 LDSCRIPT = stm32f405rgtx_flash.ld
 
 # libraries
-LIBS = -lc -lm -lnosys 
-LIBDIR = 
+LIBS = -lc -lm -lnosys -u _printf_float -u _scanf_float
+LIBDIR =
 LDFLAGS = $(MCU) -specs=nano.specs -T$(LDSCRIPT) $(LIBDIR) $(LIBS) -Wl,-Map=$(BUILD_DIR)/$(TARGET).map,--cref -Wl,--gc-sections
 
 # default action: build all

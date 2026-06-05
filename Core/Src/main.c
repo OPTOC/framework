@@ -25,7 +25,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "bsp_gpio.h"
+#include "bsp_gpio_board.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -54,6 +55,44 @@ void SystemClock_Config(void);
 void MX_FREERTOS_Init(void);
 /* USER CODE BEGIN PFP */
 
+/**
+ * @brief 早期 GPIO 初始化（用于心跳指示，验证程序运行）
+ * @note  用 PA0 作为早期心跳引脚，HAL_Init 之前手动使能时钟
+ */
+void early_heartbeat_init(void)
+{
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin   = GPIO_PIN_0;
+    gpio.Mode  = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull  = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOA, &gpio);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_0, GPIO_PIN_SET);  /* 上电点亮 */
+}
+
+void early_heartbeat_toggle(void)
+{
+    HAL_GPIO_TogglePin(GPIOA, GPIO_PIN_0);
+}
+
+/**
+ * @brief LED 错误码指示（PA13/PA14）
+ * @param code 错误码（闪烁次数）
+ */
+void led_error_code(uint8_t code)
+{
+    mw_dev_t led = mw_get_led_status();
+    if (led == NULL) return;
+    for (uint8_t i = 0; i < code; i++) {
+        mw_gpio_write(led, MW_GPIO_HIGH);
+        HAL_Delay(150);
+        mw_gpio_write(led, MW_GPIO_LOW);
+        HAL_Delay(150);
+    }
+    HAL_Delay(800);
+}
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -69,7 +108,9 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  /* 早期心跳：HAL_Init 之前手动配置 PA0 */
+  early_heartbeat_init();
+  early_heartbeat_toggle();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -78,19 +119,38 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+  early_heartbeat_toggle();   /* 阶段 1: HAL_Init 完成 */
   /* USER CODE END Init */
 
   /* Configure the system clock */
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
-
+  early_heartbeat_toggle();   /* 阶段 2: SystemClock 完成 */
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
-  bsp_board_init();
+  if (bsp_board_init() != BSP_OK) {
+      early_heartbeat_toggle();
+      Error_Handler();
+  }
+  early_heartbeat_toggle();   /* 阶段 3: bsp_board_init 完成 */
+
+  /* LED 自检：直接寄存器操作让 PA13 闪 5 次（100ms 间隔）
+   * 验证：(1) PA13/PA14 是否真在板上接 LED；(2) 软件控制是否生效 */
+  for (int i = 0; i < 5; i++) {
+      GPIOA->BSRR = (1U << 13);   /* PA13 高 */
+      HAL_Delay(100);
+      GPIOA->BSRR = (1U << 13) << 16;  /* PA13 低 */
+      HAL_Delay(100);
+  }
+  /* PA13 保持高（默认点亮） */
+  GPIOA->BSRR = (1U << 13);
+
   mw_init();
+  early_heartbeat_toggle();   /* 阶段 4: mw_init 完成 */
+  /* mw_init 后再 print，UART 才能输出 */
+  mw_printf("[LED] self-test done: PA13 toggled 5x\r\n");
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */
