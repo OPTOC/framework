@@ -9,6 +9,8 @@
 #include "mw_time_stm32.h"
 #include "mw_pwm_stm32.h"
 #include "mw_adc_stm32.h"
+#include "mw_spi_stm32.h"
+#include "mw_imu_stm32.h"
 
 /* ============================================================
  * Middleware 初始化入口
@@ -21,6 +23,9 @@ void mw_init(void)
     mw_pwm_stm32_init();
     mw_adc_stm32_init();
     mw_time_stm32_init();
+    /* SPI 与 IMU 必须在 SPI 总线（BSP 层）就绪后才能 init */
+    mw_spi_stm32_init();
+    mw_imu_stm32_init();
 }
 
 /* ============================================================
@@ -73,4 +78,13 @@ mw_pwm_dev_t mw_get_pwm_servo(void)
 mw_adc_dev_t mw_get_adc_battery(void)
 {
     return mw_adc_get_battery();
+}
+
+/* ============================================================
+ * IMU 设备获取（转发到 mw_imu_stm32）
+ * ============================================================ */
+
+mw_imu_dev_t mw_get_imu(void)
+{
+    return mw_imu_get_dev_internal();
 }

@@ -191,6 +191,34 @@ mw_adc_dev_t mw_get_adc_battery(void);
 uint16_t mw_adc_read_channel(mw_adc_dev_t dev, uint8_t channel);
 
 /* ============================================================
+ * IMU 设备操作
+ * ============================================================ */
+
+/**
+ * @brief IMU 设备句柄（不透明）
+ */
+typedef struct imu_dev_s *mw_imu_dev_t;
+
+/**
+ * @brief 获取主 IMU 设备（MPU6000/6500/9250）
+ * @return IMU 设备句柄，未初始化返回 NULL
+ */
+mw_imu_dev_t mw_get_imu(void);
+
+/**
+ * @brief 读取 IMU 原始数据
+ * @param dev  IMU 设备句柄
+ * @param data 输出数据
+ * @return APP_OK / APP_ERR
+ */
+app_ret_t mw_imu_read(mw_imu_dev_t dev, void *data);
+
+/**
+ * @brief 获取 IMU 设备类型字符串（如 "MPU6500"）
+ */
+const char *mw_imu_get_type_name(mw_imu_dev_t dev);
+
+/* ============================================================
  * printf 重定向配置
  * ============================================================ */
 
