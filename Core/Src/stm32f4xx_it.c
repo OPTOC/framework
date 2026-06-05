@@ -196,6 +196,35 @@ void OTG_FS_IRQHandler(void)
   /* USER CODE END OTG_FS_IRQn 1 */
 }
 
+/**
+  * @brief SPI1 中断处理 stub
+  * @note  BSP SPI 驱动启用了 SPI1 中断，但当前仅使用阻塞模式。
+  *        此 stub 防止任何意外触发的 SPI 中断陷入默认死循环。
+  */
+void SPI1_IRQHandler(void)
+{
+  SPI_TypeDef *spi = SPI1;
+  uint32_t sr = spi->SR;
+  spi->SR = 0;  /* 清除所有状态标志 */
+  (void)sr;
+}
+
+void SPI2_IRQHandler(void)
+{
+  SPI_TypeDef *spi = SPI2;
+  uint32_t sr = spi->SR;
+  spi->SR = 0;
+  (void)sr;
+}
+
+void SPI3_IRQHandler(void)
+{
+  SPI_TypeDef *spi = SPI3;
+  uint32_t sr = spi->SR;
+  spi->SR = 0;
+  (void)sr;
+}
+
 /* USER CODE BEGIN 1 */
 
 /* USER CODE END 1 */
