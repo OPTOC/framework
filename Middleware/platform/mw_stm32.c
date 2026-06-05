@@ -7,6 +7,8 @@
 #include "mw_gpio_stm32.h"
 #include "mw_uart_stm32.h"
 #include "mw_time_stm32.h"
+#include "mw_pwm_stm32.h"
+#include "mw_adc_stm32.h"
 
 /* ============================================================
  * Middleware 初始化入口
@@ -16,6 +18,8 @@ void mw_init(void)
 {
     mw_gpio_stm32_init();
     mw_uart_stm32_init(MW_PRINTF_UART == MW_PRINTF_UART1 ? 1 : 2);
+    mw_pwm_stm32_init();
+    mw_adc_stm32_init();
     mw_time_stm32_init();
 }
 
@@ -46,4 +50,27 @@ mw_dev_t mw_get_uart_debug(void)
 mw_dev_t mw_get_uart2(void)
 {
     return mw_uart_get_uart2();
+}
+
+/* ============================================================
+ * PWM 设备获取
+ * ============================================================ */
+
+mw_pwm_dev_t mw_get_pwm_motor(void)
+{
+    return mw_pwm_get_motor();
+}
+
+mw_pwm_dev_t mw_get_pwm_servo(void)
+{
+    return mw_pwm_get_servo();
+}
+
+/* ============================================================
+ * ADC 设备获取
+ * ============================================================ */
+
+mw_adc_dev_t mw_get_adc_battery(void)
+{
+    return mw_adc_get_battery();
 }

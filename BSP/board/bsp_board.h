@@ -9,6 +9,8 @@
 #include "bsp_ret.h"
 #include "bsp_gpio_board.h"
 #include "bsp_uart_board.h"
+#include "bsp_pwm_board.h"
+#include "bsp_adc_board.h"
 
 /* ============================================================
  * 函数接口

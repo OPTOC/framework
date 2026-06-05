@@ -37,6 +37,16 @@ typedef enum {
  */
 typedef struct mw_dev_s *mw_dev_t;
 
+/**
+ * @brief PWM 设备句柄（不透明类型）
+ */
+typedef struct mw_pwm_dev_s *mw_pwm_dev_t;
+
+/**
+ * @brief ADC 设备句柄（不透明类型）
+ */
+typedef struct mw_adc_dev_s *mw_adc_dev_t;
+
 /* ============================================================
  * GPIO 设备操作
  * ============================================================ */
@@ -130,6 +140,55 @@ app_time_t mw_time_get_ms(void);
  * @return 运行时间
  */
 uint64_t mw_time_get_us(void);
+
+/* ============================================================
+ * PWM 设备操作
+ * ============================================================ */
+
+/**
+ * @brief 获取电机 PWM 设备
+ * @return PWM 设备句柄
+ */
+mw_pwm_dev_t mw_get_pwm_motor(void);
+
+/**
+ * @brief 获取舵机 PWM 设备
+ * @return PWM 设备句柄
+ */
+mw_pwm_dev_t mw_get_pwm_servo(void);
+
+/**
+ * @brief 设置 PWM 占空比
+ * @param dev   PWM 设备句柄
+ * @param duty  占空比百分比（0~100）
+ * @return 成功返回 APP_OK
+ */
+app_ret_t mw_pwm_set_duty(mw_pwm_dev_t dev, uint8_t duty);
+
+/**
+ * @brief 获取当前占空比
+ * @param dev PWM 设备句柄
+ * @return 占空比百分比（0~100）
+ */
+uint8_t mw_pwm_get_duty(mw_pwm_dev_t dev);
+
+/* ============================================================
+ * ADC 设备操作
+ * ============================================================ */
+
+/**
+ * @brief 获取电池 ADC 设备
+ * @return ADC 设备句柄
+ */
+mw_adc_dev_t mw_get_adc_battery(void);
+
+/**
+ * @brief 读取 ADC 单通道值
+ * @param dev     ADC 设备句柄
+ * @param channel 通道号（0~2）
+ * @return 12 位 ADC 值（0~4095）
+ */
+uint16_t mw_adc_read_channel(mw_adc_dev_t dev, uint8_t channel);
 
 /* ============================================================
  * printf 重定向配置

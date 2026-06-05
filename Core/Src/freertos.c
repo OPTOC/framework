@@ -27,6 +27,8 @@
 /* USER CODE BEGIN Includes */
 #include "app_led.h"
 #include "app_uart.h"
+#include "app_pwm.h"
+#include "app_adc.h"
 
 /* USER CODE END Includes */
 
@@ -49,6 +51,8 @@
 /* USER CODE BEGIN Variables */
 static app_led_t led_ctrl;
 static app_uart_t uart_ctrl;
+static app_pwm_sweep_t pwm_ctrl;
+static app_adc_t adc_ctrl;
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -128,6 +132,12 @@ void StartDefaultTask(void *argument)
   /* 初始化 UART 应用 - 1Hz 发送 Hello World! */
   app_uart_init(&uart_ctrl, "Hello World!\r\n");
 
+  /* 初始化 PWM Sweep - 0→100→0% 循环，步进2%，50ms间隔 */
+  app_pwm_sweep_init(&pwm_ctrl, 2, 50);
+
+  /* 初始化 ADC 采样 - 10Hz 打印 3 通道 */
+  app_adc_init(&adc_ctrl, 100);
+
   /* Infinite loop */
   for(;;)
   {
@@ -136,6 +146,12 @@ void StartDefaultTask(void *argument)
 
     /* 更新 UART 发送（1Hz 发送） */
     app_uart_update(&uart_ctrl);
+
+    /* 更新 PWM Sweep（0→100→0% 循环） */
+    app_pwm_sweep_update(&pwm_ctrl);
+
+    /* 更新 ADC 采样（10Hz 打印） */
+    app_adc_update(&adc_ctrl);
 
     osDelay(10);  /* 10ms 周期 */
   }

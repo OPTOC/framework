@@ -29,8 +29,8 @@ typedef struct {
 static const uart_gpio_config_t *bsp_uart_get_gpio_config(USART_TypeDef *instance)
 {
     static const uart_gpio_config_t configs[] = {
-        /* UART1: PA9=TX, PA10=RX (或 PB6/PB7) */
-        {GPIOA, GPIO_PIN_9, GPIO_AF7_USART1, GPIOB, GPIO_PIN_7, GPIO_AF7_USART1},
+        /* UART1: PA9=TX, PA10=RX */
+        {GPIOA, GPIO_PIN_9, GPIO_AF7_USART1, GPIOA, GPIO_PIN_10, GPIO_AF7_USART1},
         /* UART2: PA2=TX, PA3=RX */
         {GPIOA, GPIO_PIN_2, GPIO_AF7_USART2, GPIOA, GPIO_PIN_3, GPIO_AF7_USART2},
         /* UART3: PB10=TX, PB11=RX */
@@ -78,8 +78,8 @@ static void bsp_uart_config_gpio(USART_TypeDef *instance)
 
     /* 配置 RX 引脚 */
     gpio_init.Pin       = gpio_config->rx_pin;
-    gpio_init.Mode      = GPIO_MODE_AF_PP;
-    gpio_init.Pull      = GPIO_NOPULL;
+    gpio_init.Mode      = GPIO_MODE_AF_PP;  /* STM32 UART RX 复用推挽亦可 */
+    gpio_init.Pull      = GPIO_PULLUP;      /* RX 上拉 */
     gpio_init.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
     gpio_init.Alternate = gpio_config->rx_af;
     HAL_GPIO_Init(gpio_config->rx_port, &gpio_init);
