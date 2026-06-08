@@ -257,15 +257,29 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         return -1;
     }
 
-    /* ICM-42688-P 数据寄存器是小端序 */
-    data->temp    = (int16_t)((uint16_t)buf[1]  << 8 | buf[0]);   /* TEMP */
-    data->accel_x = (int16_t)((uint16_t)buf[3]  << 8 | buf[2]);   /* AX */
-    data->accel_y = (int16_t)((uint16_t)buf[5]  << 8 | buf[4]);   /* AY */
-    data->accel_z = (int16_t)((uint16_t)buf[7]  << 8 | buf[6]);   /* AZ */
-    data->gyro_x  = (int16_t)((uint16_t)buf[9]  << 8 | buf[8]);   /* GX */
-    data->gyro_y  = (int16_t)((uint16_t)buf[11] << 8 | buf[10]);  /* GY */
-    data->gyro_z  = (int16_t)((uint16_t)buf[13] << 8 | buf[12]);  /* GZ */
+    /* ICM-42688-P 数据寄存器：
+     * - 温度是 16-bit 有符号，存放在 TEMP_DATA0 (0x1D) 寄存器的 bit[7:0]，
+     *   公式 T(°C) = (int8_t)raw / 132.48 + 25
+     * - 加速度/陀螺仪是 16-bit 有符号 (20-bit ADC 高 16 位),
+     *   小端序 (默认 INTF_CONFIG0[4]=1)
+     */
+    data->temp    = (int16_t)((uint16_t)buf[1]   | buf[0] << 8);   /* TEMP*/
+    data->accel_x = (int16_t)((uint16_t)buf[3]   | buf[2] << 8);   /* AX */
+    data->accel_y = (int16_t)((uint16_t)buf[5]   | buf[4] << 8);   /* AY */
+    data->accel_z = (int16_t)((uint16_t)buf[7]   | buf[6] << 8);   /* AZ */
+    data->gyro_x  = (int16_t)((uint16_t)buf[9]   | buf[8] << 8);   /* GX */
+    data->gyro_y  = (int16_t)((uint16_t)buf[11]  | buf[10] << 8);  /* GY */
+    data->gyro_z  = (int16_t)((uint16_t)buf[13]  | buf[12] << 8);  /* GZ */
     data->timestamp_ms = mw_time_get_ms();
+
+    /* 诊断：每 20 帧打印一次 14 字节原始 hex（用于排查字节序/位数） */
+    static uint32_t dbg_cnt = 0;
+    if ((dbg_cnt++ % 20) == 0) {
+        mw_printf("[ICM] raw: T=%02X%02X AX=%02X%02X AY=%02X%02X AZ=%02X%02X "
+                  "GX=%02X%02X GY=%02X%02X GZ=%02X%02X\r\n",
+                  buf[1], buf[0], buf[3], buf[2], buf[5], buf[4], buf[7], buf[6],
+                  buf[9], buf[8], buf[11], buf[10], buf[13], buf[12]);
+    }
     return 0;
 }
 
