@@ -57,6 +57,11 @@
 #define ICM_AAF_ACCEL_DELTSQR       25
 #define ICM_AAF_ACCEL_BITSHIFT      10
 
+/* 调试用：编译时禁用 AAF 排除 Bank1/2 写入对 sensor 的影响 */
+#ifndef ICM_AAF_ENABLE
+#define ICM_AAF_ENABLE              1
+#endif
+
 /* ============================================================
  * 量程 / ODR 编码表
  * ============================================================ */
@@ -276,9 +281,14 @@ static int icm_op_init(imu_dev_t *dev)
               (uint8_t)((priv->cfg.gyro_fs << 5) | odr_code),
               (uint8_t)((priv->cfg.accel_fs << 5) | odr_code));
 
-    /* 5. 配置 AAF 抗混叠滤波器（Bank 1 gyro / Bank 2 accel） */
-    if (icm_config_aaf(dev) != 0) {
-        mw_printf("[ICM] AAF config FAIL (non-fatal)\r\n");
+    /* 5. 配置 AAF 抗混叠滤波器（Bank 1 gyro / Bank 2 accel）
+     *    如果数据异常，可临时设 ICM_AAF_ENABLE=0 排除 AAF 写入影响 */
+    if (ICM_AAF_ENABLE) {
+        if (icm_config_aaf(dev) != 0) {
+            mw_printf("[ICM] AAF config FAIL (non-fatal)\r\n");
+        }
+    } else {
+        mw_printf("[ICM] AAF disabled (debug build)\r\n");
     }
 
     /* 6. FIFO 配置（LE + count-in-records + A+G+T + stop-on-full） */
