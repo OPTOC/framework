@@ -71,14 +71,14 @@ void app_imu_print_once(app_imu_t *app)
     }
 
     /* 物理量换算（ICM-42688-P 默认 ±2000dps/±16g） */
-    float gx = (float)raw.gyro_x * 2000.0f / 32768.0f;
+    float gx = (float)raw.gyro_x * 2000.0f / 32768.0f;  // 2000dps 对应 ADC为16位 = +-(2^15) = 32768 LSB，转换为 °/s
     float gy = (float)raw.gyro_y * 2000.0f / 32768.0f;
     float gz = (float)raw.gyro_z * 2000.0f / 32768.0f;
-    float ax = (float)raw.accel_x * 16.0f  / 32768.0f;
+    float ax = (float)raw.accel_x * 16.0f  / 32768.0f;  // 16g 对应 ADC为16位 = +-(2^15) = 32768 LSB，转换为 g
     float ay = (float)raw.accel_y * 16.0f  / 32768.0f;
     float az = (float)raw.accel_z * 16.0f  / 32768.0f;
-    /* ICM-42688-P 温度公式: T(°C) = raw / 132.48 + 25 */
-    float t  = (float)raw.temp / 132.48f + 25.0f;
+    /* ICM-42688-P 温度公式（16-bit）: T(°C) = (int16_t)raw / 132.48 + 25 */
+    float t  = (float)(int16_t)raw.temp / 132.48 + 25.0f;
 
     mw_printf("[IMU] t=%lu ms  G(%6.1f,%6.1f,%6.1f) dps"
               "  A(%5.2f,%5.2f,%5.2f) g  T=%5.1f C\r\n",
