@@ -455,17 +455,24 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         return -1;
     }
 
-    /* 4) 填回 data（直接用记录的最近一包字段值，不再读 pkt_buf） */
-    data->accel_x = last_ax;
-    data->accel_y = last_ay;
-    data->accel_z = last_az;
-    data->gyro_x  = last_gx;
-    data->gyro_y  = last_gy;
-    data->gyro_z  = last_gz;
+    /* 4) 填回 data（直接用记录的最近一包字段值，不再读 pkt_buf）
+     *    重要：实测 INTF_CONFIG0=0xC0 写入只生效 bit 6（record count），
+     *    bit 4 (SENSOR_DATA_ENDIAN) 仍是 1 (BE)。所以 16-bit 字段需要按
+     *    BE 字节序解读，即高字节在前：
+     *      raw LSB 在低地址 → cast 出 LE = (LSB | MSB<<8) 是错的
+     *      真实值 = (MSB<<8) | LSB
+     *    物理量换算：Ax=-84/16g → -0.04g, Az=2051/16g → 1.00g (静止时重力)
+     *    tmst 我们也用同样的 BE 解读（与数据字段一致） */
+    data->accel_x = (int16_t)__builtin_bswap16((uint16_t)last_ax);
+    data->accel_y = (int16_t)__builtin_bswap16((uint16_t)last_ay);
+    data->accel_z = (int16_t)__builtin_bswap16((uint16_t)last_az);
+    data->gyro_x  = (int16_t)__builtin_bswap16((uint16_t)last_gx);
+    data->gyro_y  = (int16_t)__builtin_bswap16((uint16_t)last_gy);
+    data->gyro_z  = (int16_t)__builtin_bswap16((uint16_t)last_gz);
     /* 温度：FIFO 内 8-bit int8_t。直接放低 8 位，APP 端用 imu_temp_raw_to_c_icm 转换 */
     data->temp    = (int16_t)last_temp;
     data->timestamp_ms = mw_time_get_ms();
-    priv->fifo_last_tmst = last_tmst;
+    priv->fifo_last_tmst = (uint16_t)__builtin_bswap16(last_tmst);
 
     /* 诊断：每 32 帧打印一次（用最近一帧 header + tmst + 原始 16 字节） */
     static uint32_t dbg_cnt = 0;
