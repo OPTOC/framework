@@ -1,17 +1,23 @@
 /**
  * @file icm42688.c
- * @brief ICM-42688-P / ICM-42688-V SPI 驱动实现
+ * @brief ICM-42688-P / ICM-42688-V SPI 驱动实现（FIFO 模式）
  * @details 严格 Middleware/device 层：仅通过 mw_spi_* 接口访问硬件。
- *          流程参考 ardupilot AP_InertialSensor_Invensensev3.cpp：
+ *          FIFO 模式参考 ardupilot AP_InertialSensor_Invensensev3.cpp：
  *            1) 软复位 → 等待 1ms
  *            2) WHOAMI 检测 (0x47 / 0xDB)
  *            3) PWR_MGMT0 = 0x00 (关闭)
  *            4) GYRO_CONFIG0 / ACCEL_CONFIG0 写 (FS_SEL<<5 | ODR)
- *            5) INTF_CONFIG1 |= 0x40 (AFSR 修复)
- *            6) PWR_MGMT0 = 0x0F (LNM)
- *            7) 等待 1ms
- *            8) 14 字节 burst 读取 (0x1D: TEMP+ACCEL+GYRO)
- *          高级 AAF / FIFO 暂不启用（保持代码简洁）。
+ *            5) Bank1/2 配置 AAF（抗混叠滤波器，gyro 1/4 ODR / accel ~213Hz）
+ *            6) INTF_CONFIG1 |= 0x40 (AFSR 修复)
+ *            7) INTF_CONFIG0 = 0xC0 (FIFO count-in-records + Little Endian)
+ *            8) FIFO_CONFIG1 = 0x07 (accel+gyro+temp enable)
+ *            9) FIFO_CONFIG  = 0x80 (stop-on-full)
+ *           10) PWR_MGMT0 = 0x0F (LNM)
+ *           11) 等待 1ms
+ *           12) read() 读 FIFO_COUNTH:L → burst 读 (count*16) 字节 → 解析 16B 包
+ *
+ *          每个 16 字节 FIFO 包：1B header + 6B accel + 6B gyro + 1B temp + 2B tmst
+ *          header 期望 0x68 (MSG|ACCEL|GYRO|TMST_FIELD_EN)
  */
 #include "icm42688.h"
 #include "icm42688_regs.h"
@@ -31,8 +37,25 @@
 #define ICM42688_WAKEUP_MS          1
 #define ICM42688_WHOAMI_RETRY       5
 
-/* 14 字节 burst 读: TEMP(2) + ACCEL(6) + GYRO(6) */
+/* 14 字节 burst 读: TEMP(2) + ACCEL(6) + GYRO(6) (兼容旧 direct 模式, 当前未使用) */
 #define ICM42688_BURST_LEN          14
+
+/* FIFO 一次最多处理的样本数（与 AP_INV3_FIFO_BUFFER_LEN=8 一致） */
+#define ICM42688_FIFO_CHUNK         8
+/* 一次 SPI full-duplex 的总长度 = 1 cmd + chunk*16 = 129 字节 */
+#define ICM42688_FIFO_XFER_LEN      (1 + ICM42688_FIFO_CHUNK * ICM_FIFO_PACKET_SIZE)
+
+/* 温度换算（APM ICM-42688 FIFO 8-bit 温度）: T(°C) = (int8_t)raw / 2.07 + 25 */
+#define ICM_TEMP_SENSITIVITY        (1.0f / 2.07f)
+#define ICM_TEMP_ZERO_C             25.0f
+
+/* AAF 参数（参考 AP_InertialSensor_Invensensev3 set_filter_and_scaling 1KHz 默认） */
+#define ICM_AAF_GYRO_DELT           6
+#define ICM_AAF_GYRO_DELTSQR        36
+#define ICM_AAF_GYRO_BITSHIFT       10
+#define ICM_AAF_ACCEL_DELT          5
+#define ICM_AAF_ACCEL_DELTSQR       25
+#define ICM_AAF_ACCEL_BITSHIFT      10
 
 /* ============================================================
  * 量程 / ODR 编码表
@@ -73,58 +96,17 @@ static int icm_read_reg(imu_dev_t *dev, uint8_t reg, uint8_t *val)
     return 0;
 }
 
-static int icm_read_regs(imu_dev_t *dev, uint8_t reg, uint8_t *buf, size_t len)
-{
-    (void)dev;
-    mw_spi_dev_t bus = mw_spi_get_sensor();
-    if (bus == NULL || buf == NULL || len == 0) return -1;
-    if (len + 1 > 32) return -1;  /* 栈缓冲上限 */
-    uint8_t tx[32] = { 0 };
-    uint8_t rx[32] = { 0 };
-    tx[0] = reg | ICM_SPI_READ_FLAG;
-    if (mw_spi_transmit_receive(bus, tx, rx, len + 1) != APP_OK) return -1;
-    memcpy(buf, &rx[1], len);
-    return 0;
-}
-
 /* ============================================================
- * 设备识别
+ * 设备识别 (内联在 init 中)
  * ============================================================ */
 
-static int icm_identify(icm42688_priv_t *priv)
-{
-    uint8_t whoami = 0;
-    if (icm_read_reg(NULL, ICMREG_WHOAMI, &whoami) != 0) {
-        return -1;
-    }
-    switch (whoami) {
-        case ICM_WHOAMI_ICM42688_P:
-            priv->type = ICM_TYPE_ICM42688_P;
-            priv->type_name = "ICM-42688-P";
-            break;
-        case ICM_WHOAMI_ICM42688_V:
-            priv->type = ICM_TYPE_ICM42688_V;
-            priv->type_name = "ICM-42688-V";
-            break;
-        default:
-            priv->type = ICM_TYPE_UNKNOWN;
-            priv->type_name = "UNKNOWN";
-            return -1;
-    }
-    return 0;
-}
-
 /* ============================================================
- * 复位 / 唤醒
+ * Bank 切换 / AAF 配置
  * ============================================================ */
 
-static int icm_soft_reset(imu_dev_t *dev)
+static int icm_set_bank(imu_dev_t *dev, uint8_t bank)
 {
-    if (icm_write_reg(dev, ICMREG_DEVICE_CONFIG, BIT_DEVICE_CONFIG_SOFT_RESET) != 0) {
-        return -1;
-    }
-    mw_spi_delay_ms(ICM42688_SOFT_RESET_MS);
-    return 0;
+    return icm_write_reg(dev, ICMREG_REG_BANK_SEL, bank);
 }
 
 /* ============================================================
@@ -137,6 +119,81 @@ static int icm_apply_afsr_fix(imu_dev_t *dev)
     if (icm_read_reg(dev, ICMREG_INTF_CONFIG1, &val) != 0) return -1;
     val |= BIT_INTF_CONFIG1_AFSR_DIS;
     return icm_write_reg(dev, ICMREG_INTF_CONFIG1, val);
+}
+
+/* ============================================================
+ * 抗混叠滤波器 (AAF) - Bank 1 (gyro) / Bank 2 (accel)
+ * 参考 AP_InertialSensor_Invensensev3 set_filter_and_scaling:
+ *   1KHz ODR 时 AAF gyro @ 258Hz, accel @ 213Hz
+ * ============================================================ */
+static int icm_config_aaf(imu_dev_t *dev)
+{
+    int rc;
+    /* 读取并保留 Bank1 GYRO_CONFIG_STATIC2 低 2 位（NOTCH 启用位） */
+    if (icm_set_bank(dev, ICM_BANK_SEL_1) != 0) return -1;
+    uint8_t s2 = 0;
+    if (icm_read_reg(dev, ICMREG_BANK1_GYRO_CONFIG_STATIC2, &s2) != 0) return -1;
+    /* 保留低 2 位 (NOTCH_EN bits)，清除 AAF disable 位（高 2 位） */
+    rc = icm_write_reg(dev, ICMREG_BANK1_GYRO_CONFIG_STATIC2, s2 & ~0x03);
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_BANK1_GYRO_CONFIG_STATIC3, ICM_AAF_GYRO_DELT);          /* GYRO_AAF_DELT */
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_BANK1_GYRO_CONFIG_STATIC4, ICM_AAF_GYRO_DELTSQR & 0xFF); /* GYRO_AAF_DELTSQR LSB */
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_BANK1_GYRO_CONFIG_STATIC5,
+                       ((ICM_AAF_GYRO_BITSHIFT << 4) & 0xF0) |
+                       ((ICM_AAF_GYRO_DELTSQR >> 8) & 0x0F));  /* BITSHIFT | DELTSQR MSB */
+    if (rc != 0) return -1;
+
+    /* Accel AAF（@ 213Hz） */
+    if (icm_set_bank(dev, ICM_BANK_SEL_2) != 0) return -1;
+    /* ACCEL_AAF_DELT[6:1] | AAF_EN[0]=1, 写入 (delt<<1) | 1 */
+    rc = icm_write_reg(dev, ICMREG_BANK2_ACCEL_CONFIG_STATIC2, (ICM_AAF_ACCEL_DELT << 1) | 0x01);
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_BANK2_ACCEL_CONFIG_STATIC3, ICM_AAF_ACCEL_DELTSQR & 0xFF);
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_BANK2_ACCEL_CONFIG_STATIC4,
+                       ((ICM_AAF_ACCEL_BITSHIFT << 4) & 0xF0) |
+                       ((ICM_AAF_ACCEL_DELTSQR >> 8) & 0x0F));
+    if (rc != 0) return -1;
+
+    /* 切回 Bank 0 */
+    return icm_set_bank(dev, ICM_BANK_SEL_0);
+}
+
+/* ============================================================
+ * FIFO 控制
+ * ============================================================ */
+
+/* 软复位后或异常时调用，清空 FIFO */
+static int icm_fifo_flush(imu_dev_t *dev)
+{
+    return icm_write_reg(dev, ICMREG_SIGNAL_PATH_RESET, BIT_SIGNAL_PATH_RESET_FIFO_FLUSH);
+}
+
+/* FIFO 配置：accel+gyro+temp, stop-on-full, LE, count-in-records */
+static int icm_fifo_setup(imu_dev_t *dev)
+{
+    int rc;
+    /* 1) FIFO 计数模式 + Little Endian（必须在 FIFO_CONFIG 之前！） */
+    rc = icm_write_reg(dev, ICMREG_INTF_CONFIG0, INTF_CONFIG0_FIFO_LITTLE_ENDIAN);
+    if (rc != 0) return -1;
+
+    /* 2) 启用 accel/gyro/temp 三路进 FIFO */
+    rc = icm_write_reg(dev, ICMREG_FIFO_CONFIG1, FIFO_CONFIG1_AG_T);
+    if (rc != 0) return -1;
+
+    /* 3) 模式：stop-on-full（推荐） */
+    rc = icm_write_reg(dev, ICMREG_FIFO_CONFIG, BIT_FIFO_CONFIG_MODE_STOP_ON_FULL);
+    if (rc != 0) return -1;
+
+    /* 4) 关闭 FIFO 相关中断源（轮询模式） */
+    rc = icm_write_reg(dev, ICMREG_INT_SOURCE0, 0x00);
+    if (rc != 0) return -1;
+    rc = icm_write_reg(dev, ICMREG_INT_SOURCE1, 0x00);
+    if (rc != 0) return -1;
+
+    return 0;
 }
 
 /* ============================================================
@@ -219,10 +276,21 @@ static int icm_op_init(imu_dev_t *dev)
               (uint8_t)((priv->cfg.gyro_fs << 5) | odr_code),
               (uint8_t)((priv->cfg.accel_fs << 5) | odr_code));
 
-    /* 5. AFSR 修复（必须） */
+    /* 5. 配置 AAF 抗混叠滤波器（Bank 1 gyro / Bank 2 accel） */
+    if (icm_config_aaf(dev) != 0) {
+        mw_printf("[ICM] AAF config FAIL (non-fatal)\r\n");
+    }
+
+    /* 6. FIFO 配置（LE + count-in-records + A+G+T + stop-on-full） */
+    if (icm_fifo_setup(dev) != 0) {
+        mw_printf("[ICM] FIFO setup FAIL\r\n");
+        return -1;
+    }
+
+    /* 7. AFSR 修复（必须） */
     if (icm_apply_afsr_fix(dev) != 0) return -1;
 
-    /* 6. 启用 LNM 模式（GYRO+ACCEL=11b） */
+    /* 8. 启用 LNM 模式（GYRO+ACCEL=11b） */
     if (icm_write_reg(dev, ICMREG_PWR_MGMT0, PWR_MGMT0_ALL_LNM) != 0) return -1;
     mw_spi_delay_ms(2);
     /* 验证 PWR_MGMT0 */
@@ -230,18 +298,50 @@ static int icm_op_init(imu_dev_t *dev)
     icm_read_reg(dev, ICMREG_PWR_MGMT0, &pwr);
     mw_printf("[ICM] PWR_MGMT0=0x%02X (expect 0x0F)\r\n", pwr);
 
-    /* 7. 关闭 FIFO / 中断（最小化） */
-    if (icm_write_reg(dev, ICMREG_FIFO_CONFIG, 0x00) != 0)   return -1;
-    if (icm_write_reg(dev, ICMREG_INT_SOURCE0, 0x00) != 0)   return -1;
-    if (icm_write_reg(dev, ICMREG_INT_SOURCE1, 0x00) != 0)   return -1;
+    /* 9. 首次启动后 flush 一次 FIFO（清空 PWR 切换时的脏数据） */
+    if (icm_fifo_flush(dev) != 0) return -1;
+    mw_spi_delay_ms(1);
+
+    /* 10. 验证 FIFO_CONFIG / FIFO_CONFIG1 / INTF_CONFIG0 */
+    uint8_t fc = 0, fc1 = 0, intf0 = 0;
+    icm_read_reg(dev, ICMREG_FIFO_CONFIG, &fc);
+    icm_read_reg(dev, ICMREG_FIFO_CONFIG1, &fc1);
+    icm_read_reg(dev, ICMREG_INTF_CONFIG0, &intf0);
+    mw_printf("[ICM] FIFO_CFG=0x%02X FIFO_CFG1=0x%02X INTF_CFG0=0x%02X\r\n", fc, fc1, intf0);
 
     /* 缓存量程/ODR（用于物理量换算） */
     priv->gyro_fs_dps = gyro_fs_table[priv->cfg.gyro_fs & 0x07];
     priv->accel_fs_g  = accel_fs_table[priv->cfg.accel_fs & 0x03];
     priv->odr_hz      = odr_table[priv->cfg.odr & 0x07];
+    priv->fifo_last_count = 0;
+    priv->fifo_last_tmst  = 0;
     priv->initialized = true;
-    mw_printf("[ICM] init OK: G=%ddps A=%dg ODR=%dHz\r\n",
+    mw_printf("[ICM] init OK (FIFO): G=%ddps A=%dg ODR=%dHz\r\n",
               priv->gyro_fs_dps, priv->accel_fs_g, priv->odr_hz);
+    return 0;
+}
+
+/* ============================================================
+ * FIFO 读 burst（一次最多 ICM42688_FIFO_CHUNK 个样本）
+ * @param dev   设备
+ * @param buf   输出缓冲（接收 ICM_FIFO_PACKET_SIZE * count 字节）
+ * @param count 本次要读的样本数（≤ ICM42688_FIFO_CHUNK）
+ * @return      0=成功, -1=失败
+ * ============================================================ */
+static int icm_fifo_burst_read(imu_dev_t *dev, uint8_t *buf, uint8_t count)
+{
+    if (count == 0 || count > ICM42688_FIFO_CHUNK) return -1;
+    mw_spi_dev_t bus = mw_spi_get_sensor();
+    if (bus == NULL) return -1;
+    /* 全双工：tx[0] = FIFO_DATA | READ_FLAG; tx[1..N] = dummy (0x00) */
+    size_t total = 1 + (size_t)count * ICM_FIFO_PACKET_SIZE;
+    if (total > ICM42688_FIFO_XFER_LEN) return -1;
+    uint8_t tx[ICM42688_FIFO_XFER_LEN];
+    uint8_t rx[ICM42688_FIFO_XFER_LEN];
+    tx[0] = ICMREG_FIFO_DATA | ICM_SPI_READ_FLAG;
+    memset(&tx[1], 0, total - 1);
+    if (mw_spi_transmit_receive(bus, tx, rx, total) != APP_OK) return -1;
+    memcpy(buf, &rx[1], total - 1);
     return 0;
 }
 
@@ -251,34 +351,80 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     icm42688_priv_t *priv = (icm42688_priv_t *)dev->priv;
     if (priv == NULL || !priv->initialized) return -1;
 
-    /* 14 字节 burst: TEMP(2) + ACCEL(6) + GYRO(6) 起始 0x1D */
-    uint8_t buf[ICM42688_BURST_LEN];
-    if (icm_read_regs(dev, ICMREG_TEMP_DATA0, buf, ICM42688_BURST_LEN) != 0) {
+    mw_spi_dev_t bus = mw_spi_get_sensor();
+    if (bus == NULL) return -1;
+
+    /* 1) 读 FIFO 计数（2 字节，big-endian 编码；已配置 INTF_CONFIG0=0xC0 LE） */
+    uint8_t cnt_buf[2] = { 0, 0 };
+    if (mw_spi_transmit_receive(bus,
+                                (uint8_t[]){ ICMREG_FIFO_COUNTH | ICM_SPI_READ_FLAG, 0, 0 },
+                                cnt_buf, 3) != APP_OK) {
+        return -1;
+    }
+    /* INT_CONFIG0=0xC0 已使能 LE，所以高低字节顺序与写入一致 */
+    uint16_t fifo_count = (uint16_t)cnt_buf[1] | ((uint16_t)cnt_buf[2] << 8);
+    /* FIFO 计数单位是 record (16B)，但硬件返回的是字节数；mask 0xFFF 后右移 0
+     * 当 record 模式时它已经是样本数（INTF_CONFIG0[6]=1 启用） */
+    fifo_count &= 0x0FFF;
+    priv->fifo_last_count = (uint8_t)(fifo_count > 255 ? 255 : fifo_count);
+
+    if (fifo_count == 0) {
+        /* 没有新数据 */
         return -1;
     }
 
-    /* ICM-42688-P 数据寄存器：
-     * - 温度是 16-bit 有符号，存放在 TEMP_DATA0 (0x1D) 寄存器的 bit[7:0]，
-     *   公式 T(°C) = (int8_t)raw / 132.48 + 25
-     * - 加速度/陀螺仪是 16-bit 有符号 (20-bit ADC 高 16 位),
-     *   小端序 (默认 INTF_CONFIG0[4]=1)
-     */
-    data->temp    = (int16_t)((uint16_t)buf[1]   | buf[0] << 8);   /* TEMP*/
-    data->accel_x = (int16_t)((uint16_t)buf[3]   | buf[2] << 8);   /* AX */
-    data->accel_y = (int16_t)((uint16_t)buf[5]   | buf[4] << 8);   /* AY */
-    data->accel_z = (int16_t)((uint16_t)buf[7]   | buf[6] << 8);   /* AZ */
-    data->gyro_x  = (int16_t)((uint16_t)buf[9]   | buf[8] << 8);   /* GX */
-    data->gyro_y  = (int16_t)((uint16_t)buf[11]  | buf[10] << 8);  /* GY */
-    data->gyro_z  = (int16_t)((uint16_t)buf[13]  | buf[12] << 8);  /* GZ */
+    /* 2) 分块读 FIFO 数据，每块最多 ICM42688_FIFO_CHUNK 个样本 */
+    int total_parsed = 0;
+    int last_valid = -1;
+    uint8_t pkt_buf[ICM42688_FIFO_CHUNK * ICM_FIFO_PACKET_SIZE];
+
+    while (fifo_count > 0) {
+        uint8_t n = (fifo_count > ICM42688_FIFO_CHUNK) ? ICM42688_FIFO_CHUNK : (uint8_t)fifo_count;
+        if (icm_fifo_burst_read(dev, pkt_buf, n) != 0) {
+            return -1;
+        }
+
+        /* 3) 解析每个 16 字节包，header 校验 */
+        for (uint8_t i = 0; i < n; i++) {
+            const icm_fifo_packet_t *p =
+                (const icm_fifo_packet_t *)&pkt_buf[i * ICM_FIFO_PACKET_SIZE];
+            if ((p->header & ICM_FIFO_HEADER_MASK) != ICM_FIFO_HEADER_EXP) {
+                mw_printf("[ICM] FIFO header bad: 0x%02X (idx=%d, total=%d) -> reset\r\n",
+                          p->header, i, n);
+                icm_fifo_flush(dev);
+                return -1;
+            }
+            last_valid = total_parsed + i;
+            priv->fifo_last_tmst = p->timestamp;
+        }
+        total_parsed += n;
+        fifo_count -= n;
+    }
+
+    if (last_valid < 0) {
+        return -1;
+    }
+
+    /* 4) 取最后一帧有效数据返回（直接拷贝字段，避免再读一次 FIFO） */
+    const icm_fifo_packet_t *p =
+        (const icm_fifo_packet_t *)&pkt_buf[last_valid * ICM_FIFO_PACKET_SIZE];
+    data->accel_x = p->accel[0];
+    data->accel_y = p->accel[1];
+    data->accel_z = p->accel[2];
+    data->gyro_x  = p->gyro[0];
+    data->gyro_y  = p->gyro[1];
+    data->gyro_z  = p->gyro[2];
+    /* 温度：FIFO 内 8-bit int8_t。直接放低 8 位，APP 端用 imu_temp_raw_to_c_icm 转换 */
+    data->temp    = (int16_t)p->temperature;
     data->timestamp_ms = mw_time_get_ms();
 
-    /* 诊断：每 20 帧打印一次 14 字节原始 hex（用于排查字节序/位数） */
+    /* 诊断：每 20 帧打印一次（用最近一帧 header + tmst） */
     static uint32_t dbg_cnt = 0;
-    if ((dbg_cnt++ % 20) == 0) {
-        mw_printf("[ICM] raw: T=%02X%02X AX=%02X%02X AY=%02X%02X AZ=%02X%02X "
-                  "GX=%02X%02X GY=%02X%02X GZ=%02X%02X\r\n",
-                  buf[1], buf[0], buf[3], buf[2], buf[5], buf[4], buf[7], buf[6],
-                  buf[9], buf[8], buf[11], buf[10], buf[13], buf[12]);
+    if ((dbg_cnt++ & 0x1F) == 0) {
+        mw_printf("[ICM] FIFO drained=%d tmst=%u hdr=0x%02X T=%d Gx=%d Gy=%d Gz=%d Ax=%d Ay=%d Az=%d\r\n",
+                  priv->fifo_last_count, p->timestamp, p->header, p->temperature,
+                  p->gyro[0], p->gyro[1], p->gyro[2],
+                  p->accel[0], p->accel[1], p->accel[2]);
     }
     return 0;
 }
