@@ -362,12 +362,16 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         return -1;
     }
     /* INT_CONFIG0=0xC0 已使能 LE，所以高低字节顺序与写入一致 */
-    uint16_t fifo_count = (uint16_t)cnt_buf[1] | ((uint16_t)cnt_buf[2] << 8);
-    /* FIFO 计数单位是 record (16B)，但硬件返回的是字节数；mask 0xFFF 后右移 0
-     * 当 record 模式时它已经是样本数（INTF_CONFIG0[6]=1 启用） */
-    fifo_count &= 0x0FFF;
+    uint16_t fifo_count_le = (uint16_t)cnt_buf[1] | ((uint16_t)cnt_buf[2] << 8);
+    fifo_count_le &= 0x0FFF;
+    /* BE 解释（如果 INTF_CONFIG0=0xC0 未生效，芯片还是默认 BE 模式） */
+    uint16_t fifo_count_be = ((uint16_t)cnt_buf[1] << 4) | ((uint16_t)cnt_buf[2] >> 4);
+    fifo_count_be &= 0x0FFF;
 
-    /* 诊断：前 10 次 read + 每 100 次打印原始 count 字节 + PWR/FIFO_CFG1 状态 */
+    /* 默认按 LE 取 */
+    uint16_t fifo_count = fifo_count_le;
+
+    /* 诊断：前 10 次 read + 每 100 次打印 LE/BE 两种解释 + 关键寄存器 */
     static uint32_t dbg_call = 0;
     bool dbg_print = (dbg_call < 10) || ((dbg_call % 100) == 0);
     if (dbg_print) {
@@ -376,8 +380,9 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         icm_read_reg(dev, ICMREG_FIFO_CONFIG, &fc);
         icm_read_reg(dev, ICMREG_FIFO_CONFIG1, &fc1);
         icm_read_reg(dev, ICMREG_INTF_CONFIG0, &intf);
-        mw_printf("[ICM.DBG] cnt_raw=[%02X %02X] count=%u  PWR=0x%02X FC=0x%02X FC1=0x%02X I0=0x%02X\r\n",
-                  cnt_buf[1], cnt_buf[2], fifo_count, pwr, fc, fc1, intf);
+        mw_printf("[ICM.DBG] cnt=[%02X %02X] LE=%u BE=%u use=%u  PWR=0x%02X FC=0x%02X FC1=0x%02X I0=0x%02X\r\n",
+                  cnt_buf[1], cnt_buf[2], fifo_count_le, fifo_count_be, fifo_count,
+                  pwr, fc, fc1, intf);
     }
     dbg_call++;
     priv->fifo_last_count = (uint8_t)(fifo_count > 255 ? 255 : fifo_count);
