@@ -392,9 +392,17 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         return -1;
     }
 
-    /* 2) 分块读 FIFO 数据，每块最多 ICM42688_FIFO_CHUNK 个样本 */
+    /* 2) 分块读 FIFO 数据，每块最多 ICM42688_FIFO_CHUNK 个样本
+     *    关键：pkt_buf 容量只有 8 个包，所以分块时 last_valid 必须是块内偏移，
+     *    不能是累计全局偏移（否则会读到 pkt_buf 之外的栈内存） */
     int total_parsed = 0;
-    int last_valid = -1;
+    int last_valid_in_chunk = -1;        /* 最近一次 chunk 中的有效包索引 */
+    bool any_valid = false;
+    uint16_t last_tmst = 0;              /* 最近一次有效包的 tmst */
+    int16_t last_ax = 0, last_ay = 0, last_az = 0;
+    int16_t last_gx = 0, last_gy = 0, last_gz = 0;
+    int8_t  last_temp = 0;
+    uint8_t last_hdr = 0;
     uint8_t pkt_buf[ICM42688_FIFO_CHUNK * ICM_FIFO_PACKET_SIZE];
 
     while (fifo_count > 0) {
@@ -404,46 +412,59 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         }
 
         /* 3) 解析每个 16 字节包，header 校验 */
+        bool chunk_has_valid = false;
         for (uint8_t i = 0; i < n; i++) {
             const icm_fifo_packet_t *p =
                 (const icm_fifo_packet_t *)&pkt_buf[i * ICM_FIFO_PACKET_SIZE];
             if ((p->header & ICM_FIFO_HEADER_MASK) != ICM_FIFO_HEADER_EXP) {
-                mw_printf("[ICM] FIFO header bad: 0x%02X (idx=%d, total=%d) -> reset\r\n",
-                          p->header, i, n);
+                mw_printf("[ICM] FIFO header bad: 0x%02X (idx=%d/%d) -> reset\r\n",
+                          p->header, total_parsed + i, fifo_count);
                 icm_fifo_flush(dev);
                 return -1;
             }
-            last_valid = total_parsed + i;
-            priv->fifo_last_tmst = p->timestamp;
+            /* 记录这一包的数据（被下一包覆盖也没关系，我们要最新一包） */
+            last_valid_in_chunk = i;
+            chunk_has_valid = true;
+            any_valid = true;
+            last_hdr = p->header;
+            last_tmst = p->timestamp;
+            last_ax = p->accel[0];
+            last_ay = p->accel[1];
+            last_az = p->accel[2];
+            last_gx = p->gyro[0];
+            last_gy = p->gyro[1];
+            last_gz = p->gyro[2];
+            last_temp = p->temperature;
         }
+        (void)chunk_has_valid;
+        (void)last_valid_in_chunk;  /* 块内偏移，仅保留语义 */
         total_parsed += n;
         fifo_count -= n;
     }
 
-    if (last_valid < 0) {
+    if (!any_valid) {
         return -1;
     }
 
-    /* 4) 取最后一帧有效数据返回（直接拷贝字段，避免再读一次 FIFO） */
-    const icm_fifo_packet_t *p =
-        (const icm_fifo_packet_t *)&pkt_buf[last_valid * ICM_FIFO_PACKET_SIZE];
-    data->accel_x = p->accel[0];
-    data->accel_y = p->accel[1];
-    data->accel_z = p->accel[2];
-    data->gyro_x  = p->gyro[0];
-    data->gyro_y  = p->gyro[1];
-    data->gyro_z  = p->gyro[2];
+    /* 4) 填回 data（直接用记录的最近一包字段值，不再读 pkt_buf） */
+    data->accel_x = last_ax;
+    data->accel_y = last_ay;
+    data->accel_z = last_az;
+    data->gyro_x  = last_gx;
+    data->gyro_y  = last_gy;
+    data->gyro_z  = last_gz;
     /* 温度：FIFO 内 8-bit int8_t。直接放低 8 位，APP 端用 imu_temp_raw_to_c_icm 转换 */
-    data->temp    = (int16_t)p->temperature;
+    data->temp    = (int16_t)last_temp;
     data->timestamp_ms = mw_time_get_ms();
+    priv->fifo_last_tmst = last_tmst;
 
-    /* 诊断：每 20 帧打印一次（用最近一帧 header + tmst） */
+    /* 诊断：每 32 帧打印一次（用最近一帧 header + tmst） */
     static uint32_t dbg_cnt = 0;
     if ((dbg_cnt++ & 0x1F) == 0) {
         mw_printf("[ICM] FIFO drained=%d tmst=%u hdr=0x%02X T=%d Gx=%d Gy=%d Gz=%d Ax=%d Ay=%d Az=%d\r\n",
-                  priv->fifo_last_count, p->timestamp, p->header, p->temperature,
-                  p->gyro[0], p->gyro[1], p->gyro[2],
-                  p->accel[0], p->accel[1], p->accel[2]);
+                  priv->fifo_last_count, last_tmst, last_hdr, (int)last_temp,
+                  (int)last_gx, (int)last_gy, (int)last_gz,
+                  (int)last_ax, (int)last_ay, (int)last_az);
     }
     return 0;
 }
