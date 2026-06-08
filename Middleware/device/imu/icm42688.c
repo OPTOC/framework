@@ -355,7 +355,7 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     if (bus == NULL) return -1;
 
     /* 1) 读 FIFO 计数（2 字节，big-endian 编码；已配置 INTF_CONFIG0=0xC0 LE） */
-    uint8_t cnt_buf[2] = { 0, 0 };
+    uint8_t cnt_buf[3] = { 0, 0, 0 };
     if (mw_spi_transmit_receive(bus,
                                 (uint8_t[]){ ICMREG_FIFO_COUNTH | ICM_SPI_READ_FLAG, 0, 0 },
                                 cnt_buf, 3) != APP_OK) {
@@ -366,6 +366,20 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     /* FIFO 计数单位是 record (16B)，但硬件返回的是字节数；mask 0xFFF 后右移 0
      * 当 record 模式时它已经是样本数（INTF_CONFIG0[6]=1 启用） */
     fifo_count &= 0x0FFF;
+
+    /* 诊断：前 10 次 read + 每 100 次打印原始 count 字节 + PWR/FIFO_CFG1 状态 */
+    static uint32_t dbg_call = 0;
+    bool dbg_print = (dbg_call < 10) || ((dbg_call % 100) == 0);
+    if (dbg_print) {
+        uint8_t pwr = 0, fc1 = 0, fc = 0, intf = 0;
+        icm_read_reg(dev, ICMREG_PWR_MGMT0, &pwr);
+        icm_read_reg(dev, ICMREG_FIFO_CONFIG, &fc);
+        icm_read_reg(dev, ICMREG_FIFO_CONFIG1, &fc1);
+        icm_read_reg(dev, ICMREG_INTF_CONFIG0, &intf);
+        mw_printf("[ICM.DBG] cnt_raw=[%02X %02X] count=%u  PWR=0x%02X FC=0x%02X FC1=0x%02X I0=0x%02X\r\n",
+                  cnt_buf[1], cnt_buf[2], fifo_count, pwr, fc, fc1, intf);
+    }
+    dbg_call++;
     priv->fifo_last_count = (uint8_t)(fifo_count > 255 ? 255 : fifo_count);
 
     if (fifo_count == 0) {

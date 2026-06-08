@@ -73,8 +73,9 @@ app_ret_t mw_spi_transmit_receive(mw_spi_dev_t dev,
     /* 关键：HAL 库 STM32F4 v1.27+ 在 HAL_SPI_TransmitReceive 入口会检查
      * pRxData == NULL 并返回 HAL_ERROR。device 驱动经常传 NULL 表示
      * "我不关心接收数据"，但 HAL 不接受。
-     * 这里在调用方传 NULL 时给一个 dummy rx 缓冲区。 */
-    uint8_t dummy[32];
+     * 这里在调用方传 NULL 时给一个 dummy rx 缓冲区。
+     * 缓冲大小 144 = 1 cmd + 8 个 ICM-42688-P FIFO 样本 (16B/sample) */
+    uint8_t dummy[144];
     uint8_t *actual_rx = (rx != NULL) ? rx : dummy;
     if (len > sizeof(dummy)) {
         return APP_ERR;  /* 超过栈缓冲上限 */
