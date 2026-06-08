@@ -81,6 +81,9 @@ typedef struct {
     uint16_t            accel_fs_g;    /* 当前加速度量程（g） */
     uint16_t            odr_hz;        /* 当前 ODR（Hz） */
     bool                initialized;   /* 是否已初始化 */
+    /* FIFO 状态 */
+    uint8_t             fifo_last_count;   /* 最近一次 read() drain 出的样本数（诊断用） */
+    uint16_t            fifo_last_tmst;    /* 最近一个 sample 的硬件时间戳 */
 } icm42688_priv_t;
 
 /* ============================================================
