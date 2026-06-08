@@ -368,8 +368,8 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     uint16_t fifo_count_be = ((uint16_t)cnt_buf[1] << 4) | ((uint16_t)cnt_buf[2] >> 4);
     fifo_count_be &= 0x0FFF;
 
-    /* 默认按 LE 取 */
-    uint16_t fifo_count = fifo_count_le;
+    /* 默认按 LE 取，如果 LE=0 但 BE 非 0，回退到 BE（容错） */
+    uint16_t fifo_count = (fifo_count_le > 0) ? fifo_count_le : fifo_count_be;
 
     /* 诊断：前 10 次 read + 每 100 次打印 LE/BE 两种解释 + 关键寄存器 */
     static uint32_t dbg_call = 0;
