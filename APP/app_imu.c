@@ -66,7 +66,7 @@ void app_imu_print_once(app_imu_t *app)
     } raw;
 
     if (mw_imu_read(app->imu, &raw) != APP_OK) {
-        mw_printf("[IMU] read err\r\n");
+        mw_printf("[IMU] read err (FIFO empty?)\r\n");
         return;
     }
 
@@ -77,8 +77,8 @@ void app_imu_print_once(app_imu_t *app)
     float ax = (float)raw.accel_x * 16.0f  / 32768.0f;  // 16g 对应 ADC为16位 = +-(2^15) = 32768 LSB，转换为 g
     float ay = (float)raw.accel_y * 16.0f  / 32768.0f;
     float az = (float)raw.accel_z * 16.0f  / 32768.0f;
-    /* ICM-42688-P 温度公式（16-bit）: T(°C) = (int16_t)raw / 132.48 + 25 */
-    float t  = (float)(int16_t)raw.temp / 132.48 + 25.0f;
+    /* ICM-42688-P FIFO 温度是 8-bit int8_t（包字节 13），公式 T(°C) = (int8_t)raw / 1.596 + 25 */
+    float t  = (float)(int8_t)raw.temp / 1.596f + 25.0f;
 
     mw_printf("[IMU] t=%lu ms  G(%6.1f,%6.1f,%6.1f) dps"
               "  A(%5.2f,%5.2f,%5.2f) g  T=%5.1f C\r\n",
