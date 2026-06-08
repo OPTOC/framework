@@ -437,7 +437,6 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
             last_temp = p->temperature;
         }
         (void)chunk_has_valid;
-        (void)last_valid_in_chunk;  /* 块内偏移，仅保留语义 */
         total_parsed += n;
         fifo_count -= n;
     }
@@ -458,13 +457,20 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     data->timestamp_ms = mw_time_get_ms();
     priv->fifo_last_tmst = last_tmst;
 
-    /* 诊断：每 32 帧打印一次（用最近一帧 header + tmst） */
+    /* 诊断：每 32 帧打印一次（用最近一帧 header + tmst + 原始 16 字节） */
     static uint32_t dbg_cnt = 0;
     if ((dbg_cnt++ & 0x1F) == 0) {
-        mw_printf("[ICM] FIFO drained=%d tmst=%u hdr=0x%02X T=%d Gx=%d Gy=%d Gz=%d Ax=%d Ay=%d Az=%d\r\n",
+        mw_printf("[ICM] dr=%d tmst=%u hdr=0x%02X T=%d G=(%d,%d,%d) A=(%d,%d,%d)\r\n",
                   priv->fifo_last_count, last_tmst, last_hdr, (int)last_temp,
                   (int)last_gx, (int)last_gy, (int)last_gz,
                   (int)last_ax, (int)last_ay, (int)last_az);
+        /* dump 最近一包（last_valid_in_chunk 是块内偏移）的原始 16 字节 */
+        const uint8_t *raw = &pkt_buf[last_valid_in_chunk * ICM_FIFO_PACKET_SIZE];
+        mw_printf("[ICM.raw] ");
+        for (int i = 0; i < ICM_FIFO_PACKET_SIZE; i++) {
+            mw_printf("%02X ", raw[i]);
+        }
+        mw_printf("\r\n");
     }
     return 0;
 }
