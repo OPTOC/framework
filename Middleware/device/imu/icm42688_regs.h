@@ -120,10 +120,38 @@
 #define PWR_MGMT0_ALL_LNM          0x0F
 #define PWR_MGMT0_IDLE             0x40
 
-/* INTF_CONFIG0 (0x4C) - 字节序 */
-#define BIT_INTF_CONFIG0_BIG_ENDIAN  0x00
-#define BIT_INTF_CONFIG0_LITTLE_ENDIAN  0x10
-#define BIT_INTF_CONFIG0_FIFO_COUNT_REC  0x40
+/* INTF_CONFIG0 (0x4C) - 字节序 + FIFO 计数模式 */
+#define BIT_INTF_CONFIG0_BIG_ENDIAN       0x00   /* 默认（复位值 bit4=1） */
+#define BIT_INTF_CONFIG0_LITTLE_ENDIAN    0x10   /* FIFO 模式推荐：0xC0 = LE + count-in-records */
+#define BIT_INTF_CONFIG0_FIFO_COUNT_REC   0x40
+#define INTF_CONFIG0_FIFO_LITTLE_ENDIAN   (BIT_INTF_CONFIG0_FIFO_COUNT_REC | BIT_INTF_CONFIG0_LITTLE_ENDIAN) /* 0xC0 */
+
+/* FIFO_CONFIG (0x16) - 模式选择 */
+#define BIT_FIFO_CONFIG_MODE_BYPASS       0x00
+#define BIT_FIFO_CONFIG_MODE_STREAM       0x40
+#define BIT_FIFO_CONFIG_MODE_STOP_ON_FULL 0x80   /* 推荐：FIFO 满自动停止 */
+
+/* FIFO_CONFIG1 (0x5F) - 各传感器是否进入 FIFO */
+#define BIT_FIFO_CONFIG1_TEMP_EN   0x01
+#define BIT_FIFO_CONFIG1_GYRO_EN   0x02
+#define BIT_FIFO_CONFIG1_ACCEL_EN  0x04
+#define BIT_FIFO_CONFIG1_HIRES_EN  0x10   /* 高分辨率 20-bit 模式（ICM-42688-P 支持 19-bit accel） */
+#define FIFO_CONFIG1_AG_T          (BIT_FIFO_CONFIG1_ACCEL_EN | BIT_FIFO_CONFIG1_GYRO_EN | BIT_FIFO_CONFIG1_TEMP_EN) /* 0x07 */
+
+/* SIGNAL_PATH_RESET (0x4B) - bit1 FIFO_FLUSH */
+#define BIT_SIGNAL_PATH_RESET_FIFO_FLUSH  0x02
+
+/* FIFO packet header (byte 0)
+ *   bit7   = HEADER_MSG
+ *   bit6   = HEADER_ACCEL (ACCEL data present)
+ *   bit5   = HEADER_GYRO  (GYRO data present)
+ *   bit3-2 = HEADER_TIMESTAMP_FSYNC: 10b 表示有 16-bit 时间戳
+ *   bit1-0 = HEADER_ODR_HM
+ * 期望值 0x68 = 0b01101000 = HEADER_MSG | ACCEL_EN | GYRO_EN | TMST_FIELD_EN(10b<<2)
+ */
+#define ICM_FIFO_HEADER_AG_T_TMST   0x68
+#define ICM_FIFO_HEADER_MASK        0xFC   /* 关心 bit7-2 */
+#define ICM_FIFO_HEADER_AG_MASK     0xFC   /* APM 用 0xFC & 0x68 */
 
 /* INTF_CONFIG1 (0x4D) - AFSR 修复
  * 设置 bit 6 修复 "stuck gyro" 问题 */
@@ -194,5 +222,26 @@
 #define GYRO_FS_TABLE               { 2000, 1000, 500, 250, 125, 62, 31, 15 }
 /* 加速度 FS_SEL: 0~3 */
 #define ACCEL_FS_TABLE              { 16, 8, 4, 2 }
+
+/* ============================================================
+ * FIFO 数据包结构（16 字节，参考 AP_InertialSensor_Invensensev3.cpp）
+ *   header    1B  (bit7-2 必须 == 0x68)
+ *   accel     6B  (AX/AY/AZ 三个 int16_t, 小端)
+ *   gyro      6B  (GX/GY/GZ 三个 int16_t, 小端)
+ *   temp      1B  (int8_t, 8-bit 公式 T = raw/2.07 + 25)
+ *   tmst      2B  (uint16_t, 硬件时间戳, 小端)
+ *   合计 16 字节
+ * 启用高分辨率 (FIFO_HIRES_EN) 时改用 20 字节（暂不启用）
+ * ============================================================ */
+typedef struct __attribute__((packed)) {
+    uint8_t  header;       /* 字节 0 */
+    int16_t  accel[3];     /* 1~6 */
+    int16_t  gyro[3];      /* 7~12 */
+    int8_t   temperature;  /* 13 */
+    uint16_t timestamp;    /* 14~15 */
+} icm_fifo_packet_t;
+
+#define ICM_FIFO_PACKET_SIZE    16
+#define ICM_FIFO_HEADER_EXP     ICM_FIFO_HEADER_AG_T_TMST   /* 0x68 */
 
 #endif /* ICM42688_REGS_H */
