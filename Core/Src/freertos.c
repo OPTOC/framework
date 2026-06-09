@@ -54,7 +54,7 @@ static app_led_t led_ctrl;
 static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
-static app_imu_t imu_ctrl;
+/* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
 
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
@@ -65,9 +65,17 @@ const osThreadAttr_t defaultTask_attributes = {
   .priority = (osPriority_t) osPriorityNormal,
 };
 
+/* Definitions for imuThread (250Hz 姿态解算) - 高优先级独立线程 */
+osThreadId_t imuThreadHandle;
+const osThreadAttr_t imuThread_attributes = {
+  .name = "imuThread",
+  .stack_size = 1024 * 4,  /* 4096 bytes: Mahony + vsnprintf + FreeRTOS 开销 */
+  .priority = (osPriority_t) osPriorityAboveNormal,  /* 高优先级（仅次于 PID 控制） */
+};
+
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
-
+extern void app_imu_thread_entry(void *argument);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -106,7 +114,8 @@ void MX_FREERTOS_Init(void) {
   defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
 
   /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
+  /* 250Hz IMU 姿态解算线程（高优先级、独立上下文） */
+  imuThreadHandle = osThreadNew(app_imu_thread_entry, NULL, &imuThread_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */
@@ -144,9 +153,9 @@ void StartDefaultTask(void *argument)
   /* 初始化 ADC 采样 - 10Hz 打印 3 通道 */
   app_adc_init(&adc_ctrl, 100);
 
-  /* 初始化 IMU 应用 - 10Hz 打印陀螺/加速度/温度 */
-  app_imu_init(&imu_ctrl);
-  early_heartbeat_toggle();  /* 阶段 8: app_imu_init 完成 */
+  /* IMU 任务已迁移到 imuThread 独立线程（250Hz 姿态解算），
+   * 此处不再调用 app_imu_init / app_imu_update。 */
+  early_heartbeat_toggle();  /* 阶段 8: 初始化完成 */
 
   /* Infinite loop */
   for(;;)
@@ -166,9 +175,6 @@ void StartDefaultTask(void *argument)
 
     /* 更新 ADC 采样（10Hz 打印） */
     app_adc_update(&adc_ctrl);
-
-    /* 更新 IMU 读取（10Hz 打印） */
-    app_imu_update(&imu_ctrl);
 
     osDelay(10);  /* 10ms 周期 */
   }

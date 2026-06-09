@@ -1,22 +1,41 @@
 /**
  * @file app_imu.h
  * @brief APP 层 IMU 应用接口
- * @details 完全平台无关：仅依赖 mw.h 暴露的 mw_imu_* 接口。
- *          默认实现：10Hz 读取 IMU 原始数据 + 物理量（°/s、g、℃），
- *          通过 mw_printf (UART2) 周期打印。
+ * @details
+ *  - v2 改造：APP 启动一个独立 FreeRTOS 线程跑 IMU 读取 + Mahony 姿态解算。
+ *  - 线程周期 4ms（250Hz），高优先级。
+ *  - 平台无关：仅依赖中间层接口（mw_imu_* / mw_attitude_* / mw_os_task_* / mw_printf）。
+ *  - 兼容旧接口：保留 app_imu_init / app_imu_update（弱实现，方便 defaultTask
+ *    不再调它）。
+ *
+ * @par 启动方法
+ *  freertos.c 的 MX_FREERTOS_Init() 中：
+ *  @code
+ *      osThreadNew(app_imu_thread_entry, NULL, &imu_thread_attrs);
+ *  @endcode
+ *  属性（栈/优先级/名字）在 freertos.c 里定义。
+ *
+ * @par 周期
+ *  IMU 250Hz = 4ms 一次，姿态解算用 dt = 4ms 喂 Mahony。
  */
 #ifndef APP_IMU_H
 #define APP_IMU_H
 
 #include "app.h"
 #include "mw.h"
+#include "imu_dev.h"      /* 显式依赖：APP 直接使用 imu_data_t */
 #include <stdbool.h>
 
 /* ============================================================
  * 应用配置
  * ============================================================ */
 
-#define APP_IMU_DEFAULT_PERIOD_MS  100   /* 10Hz */
+#define APP_IMU_PERIOD_MS          4     /* 250Hz 姿态解算 */
+#define APP_IMU_PRINT_PERIOD_MS    100   /* 10Hz 监控打印（线程内自行节流） */
+
+/* ICM-42688-P 当前默认配置（与 icm42688.c 默认 cfg 对应） */
+#define APP_IMU_GYRO_FS_DPS        2000
+#define APP_IMU_ACCEL_FS_G         16
 
 /* ============================================================
  * 应用上下文
@@ -24,9 +43,12 @@
 
 typedef struct {
     mw_imu_dev_t   imu;          /* IMU 设备句柄 */
-    app_time_t     last_print;   /* 上次打印时间戳 */
-    uint16_t       period_ms;    /* 打印周期 */
     bool           ok;           /* IMU 是否就绪 */
+    /* 监控统计 */
+    uint32_t       tick_count;   /* 循环计数 */
+    uint32_t       last_print_ms;
+    uint32_t       read_ok;
+    uint32_t       read_err;
 } app_imu_t;
 
 /* ============================================================
@@ -34,23 +56,32 @@ typedef struct {
  * ============================================================ */
 
 /**
- * @brief 初始化 IMU 应用
+ * @brief 初始化 IMU 应用上下文
+ * @details 准备设备句柄；不创建线程。线程由 freertos.c 创建。
  */
 void app_imu_init(app_imu_t *app);
 
 /**
- * @brief 设置打印周期
- */
-void app_imu_set_period(app_imu_t *app, uint16_t period_ms);
-
-/**
- * @brief 周期调用：到时打印一次 IMU 数据
+ * @brief 兼容旧版：周期打印（不再推荐使用，保留以减少回归）
+ * @details 当前实现为空操作；监控打印已由线程内 10Hz 节流完成。
  */
 void app_imu_update(app_imu_t *app);
 
 /**
- * @brief 立即打印一次 IMU 数据
+ * @brief 立即打印一次 IMU 数据（可在 defaultTask 中调试用）
  */
 void app_imu_print_once(app_imu_t *app);
+
+/**
+ * @brief IMU 线程入口（**直接传给 osThreadNew**）
+ * @param arg 透传参数（未使用，传 NULL）
+ *
+ * @par 行为
+ *  - 250Hz 绝对节拍（mw_os_delay_until_ms）
+ *  - 每次循环：读最新 IMU 帧 → 调 mw_attitude_update_raw
+ *  - 每 10 次循环打印一次（10Hz 监控）
+ *  - 永不返回
+ */
+void app_imu_thread_entry(void *arg);
 
 #endif /* APP_IMU_H */
