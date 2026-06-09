@@ -60,6 +60,9 @@ Middleware/platform/mw_adc_stm32.c \
 Middleware/platform/mw_spi_stm32.c \
 Middleware/platform/mw_imu_stm32.c \
 Middleware/device/imu/icm42688.c \
+Middleware/device/imu/attitude.c \
+Middleware/utils/mahony.c \
+Middleware/os/os_task.c \
 APP/app_led.c \
 APP/app_uart.c \
 APP/app_pwm.c \
@@ -177,6 +180,8 @@ C_INCLUDES =  \
 -IMiddleware/platform \
 -IMiddleware/device \
 -IMiddleware/device/imu \
+-IMiddleware/utils \
+-IMiddleware/os \
 -IAPP \
 -IUSB_DEVICE/App \
 -IUSB_DEVICE/Target \

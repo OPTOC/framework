@@ -11,6 +11,7 @@
 #include "mw_adc_stm32.h"
 #include "mw_spi_stm32.h"
 #include "mw_imu_stm32.h"
+#include "attitude.h"
 
 /* ============================================================
  * Middleware 初始化入口
@@ -26,6 +27,8 @@ void mw_init(void)
     /* SPI 与 IMU 必须在 SPI 总线（BSP 层）就绪后才能 init */
     mw_spi_stm32_init();
     mw_imu_stm32_init();
+    /* 姿态服务纯算法，平台无关；放到 mw_init 里统一初始化 */
+    mw_attitude_init();
 }
 
 /* ============================================================
