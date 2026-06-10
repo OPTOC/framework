@@ -1,12 +1,14 @@
 /**
  * @file app_key.c
  * @brief APP 层按键应用 - 单按键封装实现
- * @details 默认注册 mw_printf 调试回调，方便直接验证；业务可通过
- *          app_key_register_callback() 替换为自定义处理。
+ * @details 默认注册 MW_LOG_I(TAG, ...) 调试回调，方便直接验证；
+ *          业务可通过 app_key_register_callback() 替换为自定义处理。
  */
 #include "app_key.h"
 #include "mw.h"
+#include "debug.h"
 
+#define TAG "KEY"
 /* ============================================================
  * 内部：默认事件回调
  * ============================================================ */
@@ -28,7 +30,7 @@ static const char *app_key_event_name(button_event_t evt)
 static void app_key_default_cb(button_event_t evt, void *user_arg)
 {
     (void)user_arg;
-    mw_printf("[KEY] %s\r\n", app_key_event_name(evt));
+    MW_LOG_I(TAG, "%s", app_key_event_name(evt));
 }
 
 /* ============================================================
@@ -43,7 +45,7 @@ void app_key_init(app_key_t *k)
 
     mw_dev_t dev = mw_get_btn_user();
     if (dev == NULL) {
-        mw_printf("[KEY] init: btn device not ready (mw_get_btn_user()==NULL)\r\n");
+        MW_LOG_E(TAG, "init: btn device not ready (mw_get_btn_user()==NULL)");
         /* 仍 init 一个空 button，避免 update 时空指针；
          * update 内部会判 gpio==NULL 早退。 */
         button_init(&k->core, NULL, true);
@@ -52,7 +54,7 @@ void app_key_init(app_key_t *k)
 
     /* 按键硬件为低电平有效（上拉输入） */
     if (button_init(&k->core, dev, true) != APP_OK) {
-        mw_printf("[KEY] init FAIL\r\n");
+        MW_LOG_E(TAG, "init FAIL");
         return;
     }
 
@@ -61,8 +63,8 @@ void app_key_init(app_key_t *k)
 
     /* 打印一次初始电平（按下=0，释放=1） */
     mw_gpio_state_t level = mw_gpio_read(dev);
-    mw_printf("[KEY] init ok, level=%d (1=released, 0=pressed)\r\n",
-              (int)(level == MW_GPIO_HIGH ? 1 : 0));
+    MW_LOG_I(TAG, "init ok, level=%d (1=released, 0=pressed)",
+             (int)(level == MW_GPIO_HIGH ? 1 : 0));
 }
 
 void app_key_update(app_key_t *k)

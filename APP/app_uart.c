@@ -5,7 +5,6 @@
  */
 #include "app_uart.h"
 #include <string.h>
-#include <stdarg.h>
 
 /* ============================================================
  * 默认配置
@@ -93,36 +92,4 @@ void app_uart_send_now(app_uart_t *uart)
 
     /* 发送消息 */
     mw_uart_send_string(uart->uart, uart->message, uart->msg_len);
-}
-
-/* ============================================================
- * printf 接口实现
- * ============================================================ */
-
-/**
- * @brief printf 字符输出
- */
-static void app_putchar(char ch)
-{
-    mw_dev_t uart = mw_get_uart2();
-    if (uart != NULL) {
-        mw_uart_send_char(uart, ch);
-    }
-}
-
-/**
- * @brief printf 实现
- */
-int app_printf(const char *fmt, ...)
-{
-    char buffer[256];
-    va_list args;
-    va_start(args, fmt);
-    int len = vsnprintf(buffer, sizeof(buffer), fmt, args);
-    va_end(args);
-
-    for (int i = 0; i < len && buffer[i] != '\0'; i++) {
-        app_putchar(buffer[i]);
-    }
-    return len;
 }

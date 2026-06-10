@@ -22,6 +22,7 @@
 #include "usb_device.h"
 #include "bsp_board.h"
 #include "mw.h"
+#include "debug.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -36,7 +37,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define TAG "MAIN"
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -150,7 +151,7 @@ int main(void)
   mw_init();
   early_heartbeat_toggle();   /* 阶段 4: mw_init 完成 */
   /* mw_init 后再 print，UART 才能输出 */
-  mw_printf("[LED] self-test done: PA13 toggled 5x\r\n");
+  MW_LOG_I(TAG, "self-test done: PA13 toggled 5x");
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */

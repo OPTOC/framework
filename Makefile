@@ -63,6 +63,7 @@ Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
 Middleware/device/button/button.c \
 Middleware/utils/mahony.c \
+Middleware/utils/debug.c \
 Middleware/utils/math/vector3.c \
 Middleware/utils/math/rotation.c \
 Middleware/os/os_task.c \

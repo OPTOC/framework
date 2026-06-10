@@ -4,7 +4,8 @@
  * @details 10Hz ADC 打印 3 通道数据（PA0/PA1/PA2）。完全平台无关，仅依赖 Middleware 接口。
  */
 #include "app_adc.h"
-#include "app_uart.h"
+#include "debug.h"
+#include <stdio.h>
 
 /* ============================================================
  * 默认配置
@@ -42,17 +43,18 @@ static void app_adc_print(app_adc_t *adc)
     char buf[128];
     int len = 0;
 
-    /* 打印格式化数据 */
-    len += sprintf(buf + len, "[ADC] ");
-
+    /* 打印格式化数据（模块前缀由 MW_LOG_I 自动加） */
     for (uint8_t i = 0; i < adc->num_channels && i < APP_ADC_NUM_CHANNELS; i++) {
         len += sprintf(buf + len, "CH%d:%04umV ", i, adc->channels[i].voltage);
     }
+    if (len < (int)sizeof(buf)) {
+        buf[len] = '\0';
+    } else {
+        buf[sizeof(buf) - 1] = '\0';
+    }
 
-    len += sprintf(buf + len, "\r\n");
-
-    /* 通过 UART 发送 */
-    app_printf("%s", buf);
+    /* 通过日志系统发送（自动加时间戳/颜色） */
+    MW_LOG_I("ADC", "%s", buf);
 }
 
 /* ============================================================

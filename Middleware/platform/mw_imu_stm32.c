@@ -9,8 +9,10 @@
 #include "icm42688.h"
 #include "icm42688_regs.h"
 #include "mw_spi_stm32.h"
+#include "debug.h"
 #include <string.h>
 
+#define TAG "IMU"
 /* ============================================================
  * 静态设备实例
  * ============================================================ */
@@ -61,7 +63,7 @@ void mw_imu_stm32_init(void)
 {
     /* 1. SPI 总线必须先初始化 */
     if (mw_spi_get_sensor() == NULL) {
-        mw_printf("[IMU] no SPI bus\r\n");
+        MW_LOG_E(TAG, "no SPI bus");
         return;
     }
 

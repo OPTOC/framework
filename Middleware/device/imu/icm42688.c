@@ -23,8 +23,11 @@
 #include "icm42688_regs.h"
 #include "mw_spi_stm32.h"
 #include "mw_time_stm32.h"
+#include "debug.h"
 #include <string.h>
+#include <stdio.h>
 
+#define TAG "ICM"
 /* ============================================================
  * 默认配置
  * ============================================================ */
@@ -234,7 +237,7 @@ static int icm_op_init(imu_dev_t *dev)
     for (int i = 0; i < ICM42688_WHOAMI_RETRY; i++) {
         uint8_t who = 0;
         if (icm_read_reg(dev, ICMREG_WHOAMI, &who) == 0) {
-            mw_printf("[ICM] WHOAMI=0x%02X (try %d)\r\n", who, i);
+            MW_LOG_W(TAG, "WHOAMI=0x%02X (try %d)", who, i);
             if (who == ICM_WHOAMI_ICM42688_P) {
                 priv->type = ICM_TYPE_ICM42688_P;
                 priv->type_name = "ICM-42688-P";
@@ -249,15 +252,15 @@ static int icm_op_init(imu_dev_t *dev)
             }
             /* 读到 0x00/0xFF 多半是 SPI 没通信上 */
             if (who == 0x00 || who == 0xFF) {
-                mw_printf("[ICM] SPI comm fail (got 0x%02X)\r\n", who);
+                MW_LOG_E(TAG, "SPI comm fail (got 0x%02X)", who);
             }
         } else {
-            mw_printf("[ICM] read_reg err (try %d)\r\n", i);
+            MW_LOG_W(TAG, "read_reg err (try %d)", i);
         }
         mw_spi_delay_ms(20);
     }
     if (rc != 0) {
-        mw_printf("[ICM] WHOAMI all fail\r\n");
+        MW_LOG_E(TAG, "WHOAMI all fail");
         return -1;
     }
 
@@ -267,7 +270,7 @@ static int icm_op_init(imu_dev_t *dev)
     /* 复位后 WHOAMI 应该回 0x47/0xDB，再读一次确认 */
     uint8_t who_after = 0;
     icm_read_reg(dev, ICMREG_WHOAMI, &who_after);
-    mw_printf("[ICM] after reset WHOAMI=0x%02X\r\n", who_after);
+    MW_LOG_I(TAG, "after reset WHOAMI=0x%02X", who_after);
 
     /* 3. 关闭所有（GYRO_MODE=off, ACCEL_MODE=off），等待稳定 */
     if (icm_write_reg(dev, ICMREG_PWR_MGMT0, PWR_MGMT0_ALL_OFF) != 0) return -1;
@@ -277,23 +280,23 @@ static int icm_op_init(imu_dev_t *dev)
     uint8_t odr_code = odr_enc[priv->cfg.odr & 0x07];
     if (icm_config_gyro(dev, priv->cfg.gyro_fs, odr_code) != 0)   return -1;
     if (icm_config_accel(dev, priv->cfg.accel_fs, odr_code) != 0) return -1;
-    mw_printf("[ICM] cfg GYRO=0x%02X ACCEL=0x%02X\r\n",
-              (uint8_t)((priv->cfg.gyro_fs << 5) | odr_code),
-              (uint8_t)((priv->cfg.accel_fs << 5) | odr_code));
+    MW_LOG_I(TAG, "cfg GYRO=0x%02X ACCEL=0x%02X",
+             (uint8_t)((priv->cfg.gyro_fs << 5) | odr_code),
+             (uint8_t)((priv->cfg.accel_fs << 5) | odr_code));
 
     /* 5. 配置 AAF 抗混叠滤波器（Bank 1 gyro / Bank 2 accel）
      *    如果数据异常，可临时设 ICM_AAF_ENABLE=0 排除 AAF 写入影响 */
     if (ICM_AAF_ENABLE) {
         if (icm_config_aaf(dev) != 0) {
-            mw_printf("[ICM] AAF config FAIL (non-fatal)\r\n");
+            MW_LOG_W(TAG, "AAF config FAIL (non-fatal)");
         }
     } else {
-        mw_printf("[ICM] AAF disabled (debug build)\r\n");
+        MW_LOG_D(TAG, "AAF disabled (debug build)");
     }
 
     /* 6. FIFO 配置（LE + count-in-records + A+G+T + stop-on-full） */
     if (icm_fifo_setup(dev) != 0) {
-        mw_printf("[ICM] FIFO setup FAIL\r\n");
+        MW_LOG_E(TAG, "FIFO setup FAIL");
         return -1;
     }
 
@@ -306,7 +309,7 @@ static int icm_op_init(imu_dev_t *dev)
     /* 验证 PWR_MGMT0 */
     uint8_t pwr = 0;
     icm_read_reg(dev, ICMREG_PWR_MGMT0, &pwr);
-    mw_printf("[ICM] PWR_MGMT0=0x%02X (expect 0x0F)\r\n", pwr);
+    MW_LOG_I(TAG, "PWR_MGMT0=0x%02X (expect 0x0F)", pwr);
 
     /* 9. 首次启动后 flush 一次 FIFO（清空 PWR 切换时的脏数据） */
     if (icm_fifo_flush(dev) != 0) return -1;
@@ -317,7 +320,7 @@ static int icm_op_init(imu_dev_t *dev)
     icm_read_reg(dev, ICMREG_FIFO_CONFIG, &fc);
     icm_read_reg(dev, ICMREG_FIFO_CONFIG1, &fc1);
     icm_read_reg(dev, ICMREG_INTF_CONFIG0, &intf0);
-    mw_printf("[ICM] FIFO_CFG=0x%02X FIFO_CFG1=0x%02X INTF_CFG0=0x%02X\r\n", fc, fc1, intf0);
+    MW_LOG_I(TAG, "FIFO_CFG=0x%02X FIFO_CFG1=0x%02X INTF_CFG0=0x%02X", fc, fc1, intf0);
 
     /* 缓存量程/ODR（用于物理量换算） */
     priv->gyro_fs_dps = gyro_fs_table[priv->cfg.gyro_fs & 0x07];
@@ -326,8 +329,8 @@ static int icm_op_init(imu_dev_t *dev)
     priv->fifo_last_count = 0;
     priv->fifo_last_tmst  = 0;
     priv->initialized = true;
-    mw_printf("[ICM] init OK (FIFO): G=%ddps A=%dg ODR=%dHz\r\n",
-              priv->gyro_fs_dps, priv->accel_fs_g, priv->odr_hz);
+    MW_LOG_I(TAG, "init OK (FIFO): G=%ddps A=%dg ODR=%dHz",
+             priv->gyro_fs_dps, priv->accel_fs_g, priv->odr_hz);
     return 0;
 }
 
@@ -390,9 +393,9 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         icm_read_reg(dev, ICMREG_FIFO_CONFIG, &fc);
         icm_read_reg(dev, ICMREG_FIFO_CONFIG1, &fc1);
         icm_read_reg(dev, ICMREG_INTF_CONFIG0, &intf);
-        mw_printf("[ICM.DBG] cnt=[%02X %02X] LE=%u BE=%u use=%u  PWR=0x%02X FC=0x%02X FC1=0x%02X I0=0x%02X\r\n",
-                  cnt_buf[1], cnt_buf[2], fifo_count_le, fifo_count_be, fifo_count,
-                  pwr, fc, fc1, intf);
+        MW_LOG_D(TAG, "cnt=[%02X %02X] LE=%u BE=%u use=%u  PWR=0x%02X FC=0x%02X FC1=0x%02X I0=0x%02X",
+                 cnt_buf[1], cnt_buf[2], fifo_count_le, fifo_count_be, fifo_count,
+                 pwr, fc, fc1, intf);
     }
     dbg_call++;
     priv->fifo_last_count = (uint8_t)(fifo_count > 255 ? 255 : fifo_count);
@@ -427,8 +430,8 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
             const icm_fifo_packet_t *p =
                 (const icm_fifo_packet_t *)&pkt_buf[i * ICM_FIFO_PACKET_SIZE];
             if ((p->header & ICM_FIFO_HEADER_MASK) != ICM_FIFO_HEADER_EXP) {
-                mw_printf("[ICM] FIFO header bad: 0x%02X (idx=%d/%d) -> reset\r\n",
-                          p->header, total_parsed + i, fifo_count);
+                MW_LOG_W(TAG, "FIFO header bad: 0x%02X (idx=%d/%d) -> reset",
+                         p->header, total_parsed + i, fifo_count);
                 icm_fifo_flush(dev);
                 return -1;
             }
@@ -477,17 +480,19 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     /* 诊断：每 32 帧打印一次（用最近一帧 header + tmst + 原始 16 字节） */
     static uint32_t dbg_cnt = 0;
     if ((dbg_cnt++ & 0x1F) == 0) {
-        mw_printf("[ICM] dr=%d tmst=%u hdr=0x%02X T=%d G=(%d,%d,%d) A=(%d,%d,%d)\r\n",
-                  priv->fifo_last_count, last_tmst, last_hdr, (int)last_temp,
-                  (int)last_gx, (int)last_gy, (int)last_gz,
-                  (int)last_ax, (int)last_ay, (int)last_az);
-        /* dump 最近一包（last_valid_in_chunk 是块内偏移）的原始 16 字节 */
+        MW_LOG_D(TAG, "dr=%d tmst=%u hdr=0x%02X T=%d G=(%d,%d,%d) A=(%d,%d,%d)",
+                 priv->fifo_last_count, last_tmst, last_hdr, (int)last_temp,
+                 (int)last_gx, (int)last_gy, (int)last_gz,
+                 (int)last_ax, (int)last_ay, (int)last_az);
+        /* dump 最近一包（last_valid_in_chunk 是块内偏移）的原始 16 字节，
+         * 拼成单条日志一次性输出（避免多次 MW_LOG_D 调用产生多行） */
         const uint8_t *raw = &pkt_buf[last_valid_in_chunk * ICM_FIFO_PACKET_SIZE];
-        mw_printf("[ICM.raw] ");
+        char hex[ICM_FIFO_PACKET_SIZE * 3 + 1];
+        int n = 0;
         for (int i = 0; i < ICM_FIFO_PACKET_SIZE; i++) {
-            mw_printf("%02X ", raw[i]);
+            n += snprintf(hex + n, sizeof(hex) - (size_t)n, "%02X ", raw[i]);
         }
-        mw_printf("\r\n");
+        MW_LOG_D(TAG, "raw %s", hex);
     }
     return 0;
 }

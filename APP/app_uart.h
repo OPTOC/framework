@@ -47,15 +47,4 @@ void app_uart_update(app_uart_t *uart);
  */
 void app_uart_send_now(app_uart_t *uart);
 
-/* ============================================================
- * printf 接口
- * ============================================================ */
-
-/**
- * @brief printf 重定向到配置的 UART
- * @param fmt 格式化字符串
- * @return 输出的字符数
- */
-int app_printf(const char *fmt, ...);
-
 #endif /* APP_UART_H */

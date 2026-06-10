@@ -12,10 +12,19 @@
 #include "mw_spi_stm32.h"
 #include "mw_imu_stm32.h"
 #include "attitude.h"
+#include "debug.h"
 
 /* ============================================================
  * Middleware 初始化入口
  * ============================================================ */
+
+/**
+ * @brief 默认日志输出：把已格式化的整行丢给 mw_printf
+ */
+static void mw_log_default_output(const char *buf, size_t len)
+{
+    mw_printf("%.*s", (int)len, buf);
+}
 
 void mw_init(void)
 {
@@ -29,6 +38,9 @@ void mw_init(void)
     mw_imu_stm32_init();
     /* 姿态服务纯算法，平台无关；放到 mw_init 里统一初始化 */
     mw_attitude_init();
+
+    /* 通用日志系统：注册默认输出到 mw_printf */
+    mw_log_init(mw_log_default_output);
 }
 
 /* ============================================================
