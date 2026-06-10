@@ -173,6 +173,22 @@
 #define BSP_SYSCLK_FREQ         168000000U /* 168MHz 系统时钟 */
 
 /* ============================================================
+ * IMU 安装方向（IMU 物理坐标系 → 机体坐标系）
+ * ============================================================
+ * 取值范围 0~25，对应 Middleware/utils/math/rotation.h 的 mw_rotation_t。
+ * 常用值：
+ *   0 = ROTATION_NONE           （IMU 坐标系 == 机体坐标系，默认）
+ *   2 = ROTATION_YAW_90         （IMU 相对机体绕 Z 顺时针 90°）
+ *   4 = ROTATION_YAW_180
+ *   6 = ROTATION_YAW_270
+ *   8 = ROTATION_ROLL_180       （IMU 板子上下颠倒安装）
+ *  10 = ROTATION_ROLL_180_YAW_90（最常见的"机头朝后"装法）
+ * 完整 24 种枚举见 Middleware/utils/math/rotation.h。
+ * 运行时可通过 mw_attitude_set_rotation() 覆盖此默认值。
+ */
+#define BSP_IMU_ROTATION        0
+
+/* ============================================================
  * 外设时钟使能辅助宏
  * ============================================================ */
 

@@ -62,6 +62,8 @@ Middleware/platform/mw_imu_stm32.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
 Middleware/utils/mahony.c \
+Middleware/utils/math/vector3.c \
+Middleware/utils/math/rotation.c \
 Middleware/os/os_task.c \
 APP/app_led.c \
 APP/app_uart.c \

@@ -21,6 +21,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* 引入旋转枚举，方便外部配置 */
+#include "math/rotation.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -93,6 +96,30 @@ void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
  * @brief 是否已经过至少一次 update
  */
 bool mw_attitude_is_initialized(void);
+
+/* ============================================================
+ * IMU 安装方向旋转
+ * ============================================================ */
+
+/**
+ * @brief 设置 IMU → 机体的坐标轴旋转
+ * @details 24 种标准方向（与 ArduPilot/PX4 SENS_BOARD_ROT 一致）。
+ *          后续所有 mw_attitude_update_raw 调用都会先把 6 个 raw
+ *          分量按此方向做 axis remap，再做 LSB→物理量转换。
+ *
+ * @param r 旋转类型（越界值被忽略）
+ *
+ * @par 线程安全
+ *  单生产者（IMU 线程）调用 set，其他线程只读 get。简单赋值在
+ *  ARM Cortex-M4 上对 32-bit 枚举是原子的，无需关中断。
+ */
+void mw_attitude_set_rotation(mw_rotation_t r);
+
+/**
+ * @brief 获取当前旋转配置
+ * @return 当前 rotation
+ */
+mw_rotation_t mw_attitude_get_rotation(void);
 
 #ifdef __cplusplus
 }
