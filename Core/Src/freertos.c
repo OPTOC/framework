@@ -30,6 +30,7 @@
 #include "app_pwm.h"
 #include "app_adc.h"
 #include "app_imu.h"
+#include "app_key.h"
 
 /* USER CODE END Includes */
 
@@ -54,6 +55,7 @@ static app_led_t led_ctrl;
 static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
+static app_key_t key_ctrl;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
 
 /* USER CODE END Variables */
@@ -157,6 +159,9 @@ void StartDefaultTask(void *argument)
    * 此处不再调用 app_imu_init / app_imu_update。 */
   early_heartbeat_toggle();  /* 阶段 8: 初始化完成 */
 
+  /* 初始化按键应用（GPIOB10：单击/双击/长按） */
+  app_key_init(&key_ctrl);
+
   /* Infinite loop */
   for(;;)
   {
@@ -171,10 +176,13 @@ void StartDefaultTask(void *argument)
     app_uart_update(&uart_ctrl);
 
     /* 更新 PWM Sweep（0→100→0% 循环） */
-    app_pwm_sweep_update(&pwm_ctrl);
+    // app_pwm_sweep_update(&pwm_ctrl);
 
     /* 更新 ADC 采样（10Hz 打印） */
-    app_adc_update(&adc_ctrl);
+    // app_adc_update(&adc_ctrl);
+
+    /* 推进按键状态机（10ms tick） */
+    app_key_update(&key_ctrl);
 
     osDelay(10);  /* 10ms 周期 */
   }

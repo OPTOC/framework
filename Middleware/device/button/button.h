@@ -1,0 +1,154 @@
+/**
+ * @file button.h
+ * @brief 通用多事件按键驱动（Middleware 层）
+ * @details
+ *  - 平台无关：只通过 mw_gpio_read() 读电平，不直接操作硬件。
+ *  - 10ms tick 轮询驱动：调用方应周期性调用 button_tick()。
+ *  - 事件通过回调通知（同步，在 button_tick 上下文触发）。
+ *  - 多按键可扩展：每个 button_t 独立，调用方各自 tick 一次即可。
+ *
+ * @par 事件语义
+ *  - PRESS_DOWN       按下瞬间（消抖后）
+ *  - PRESS_UP         释放瞬间
+ *  - SINGLE_CLICK     单击（短按一次，DBLCLICK_GAP 内无第二次按下）
+ *  - DOUBLE_CLICK     双击（DBLCLICK_GAP 内两次短按）
+ *  - LONG_PRESS_START 持续按下 ≥ LONG_PRESS_MS 触发一次
+ *  - LONG_PRESS_REPEAT 长按期间每 REPEAT_MS 触发一次
+ *  - LONG_PRESS_RELEASE 长按状态下释放触发
+ *
+ * @par "单击+长按"组合
+ *  短按 + 短释放 + 第二次按下持续 ≥ LONG_PRESS_MS，会依次发出
+ *  SINGLE_CLICK（DBLCLICK_GAP 超时后） + LONG_PRESS_START/REPEAT/RELEASE。
+ *  单击事件不会被吞掉，长按事件独立触发，符合飞控 OSD 菜单的
+ *  "单击选中 + 长按确认" 模式。
+ *
+ * @par 回调约束
+ *  回调在 button_tick 上下文（通常 defaultTask 10ms 循环）触发，
+ *  不应阻塞（如不可调 osDelay）。只做 flag 置位或短打印即可。
+ */
+#ifndef BUTTON_H
+#define BUTTON_H
+
+#include "app.h"     /* app_time_t, bool, APP_OK, APP_ERR */
+#include "mw.h"      /* mw_dev_t, mw_gpio_read, mw_time_get_ms */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ============================================================
+ * 时间参数（可通过 -D 或在 include 之前定义覆盖）
+ * ============================================================ */
+
+#ifndef BUTTON_DEBOUNCE_MS
+#define BUTTON_DEBOUNCE_MS       20      /* 消抖：电平变化稳定时间 */
+#endif
+
+#ifndef BUTTON_LONG_PRESS_MS
+#define BUTTON_LONG_PRESS_MS     800     /* 长按触发阈值 */
+#endif
+
+#ifndef BUTTON_DBLCLICK_GAP_MS
+#define BUTTON_DBLCLICK_GAP_MS   250     /* 双击窗口（释放→再次按下的最大间隔） */
+#endif
+
+#ifndef BUTTON_REPEAT_MS
+#define BUTTON_REPEAT_MS         200     /* 长按重复周期 */
+#endif
+
+/* ============================================================
+ * 事件枚举
+ * ============================================================ */
+
+typedef enum {
+    BTN_EVT_PRESS_DOWN = 0,         /* 按下瞬间（消抖后） */
+    BTN_EVT_PRESS_UP,               /* 释放瞬间 */
+    BTN_EVT_SINGLE_CLICK,           /* 单击 */
+    BTN_EVT_DOUBLE_CLICK,           /* 双击 */
+    BTN_EVT_LONG_PRESS_START,       /* 持续按下达到阈值，触发一次 */
+    BTN_EVT_LONG_PRESS_REPEAT,      /* 长按期间每 REPEAT_MS 触发 */
+    BTN_EVT_LONG_PRESS_RELEASE,     /* 长按状态下的释放 */
+} button_event_t;
+
+/* ============================================================
+ * 回调类型
+ * ============================================================ */
+
+/**
+ * @brief 按键事件回调
+ * @param evt      事件类型
+ * @param user_arg 调用 button_register_callback 时传入的 user 参数
+ */
+typedef void (*button_event_cb_t)(button_event_t evt, void *user_arg);
+
+/* ============================================================
+ * 状态机结构体
+ * ============================================================ */
+
+/**
+ * @brief 内部状态机状态
+ */
+typedef enum {
+    BTN_STATE_IDLE = 0,             /* 空闲 */
+    BTN_STATE_DEBOUNCING_PRESS,     /* 等待按下消抖 */
+    BTN_STATE_PRESSED,              /* 稳定按下，等待释放或达到长按阈值 */
+    BTN_STATE_LONG_HOLD,            /* 长按状态，周期性发 REPEAT */
+    BTN_STATE_WAIT_DBLCLICK,        /* 第一次短释放，等第二次按下或窗口超时 */
+} button_state_t;
+
+/**
+ * @brief 按键实例
+ * @note  必须静态实例化（无动态内存）。
+ *        多按键场景下，每个按键一个 button_t，独立 tick 即可。
+ */
+typedef struct button_s {
+    mw_dev_t            gpio;           /* GPIO 设备句柄（由 mw_get_btn_user 等获得） */
+    bool                active_low;     /* true=按下为低电平，false=按下为高电平 */
+
+    /* FSM 内部状态（用户无需关心） */
+    uint8_t             state;
+    app_time_t          press_ms;       /* 当前按下稳定时刻（去抖通过时） */
+    app_time_t          release_ms;     /* 当前释放稳定时刻（用于双击窗口） */
+    app_time_t          last_repeat_ms; /* 上次 REPEAT 时刻 */
+    app_time_t          entered_ms;     /* 进入当前状态的时刻（用于窗口计算） */
+    bool                candidate_click;/* WAIT_DBLCLICK 中是否有候选单击 */
+
+    /* 事件回调 */
+    button_event_cb_t   cb;
+    void               *user_arg;
+} button_t;
+
+/* ============================================================
+ * API
+ * ============================================================ */
+
+/**
+ * @brief 初始化按键实例
+ * @param b          按键实例
+ * @param gpio       GPIO 设备句柄（如 mw_get_btn_user()）
+ * @param active_low true=低电平有效（按下=低），false=高电平有效
+ * @return APP_OK / APP_ERR
+ */
+app_ret_t button_init(button_t *b, mw_dev_t gpio, bool active_low);
+
+/**
+ * @brief 周期性推进状态机（建议每 10ms 调用一次）
+ * @param b 按键实例
+ * @details  内部读取 GPIO 电平、推进状态机、检测超时、触发事件回调。
+ *           回调在调用方上下文（通常 defaultTask）同步触发，禁止阻塞。
+ */
+void button_tick(button_t *b);
+
+/**
+ * @brief 注册/更换事件回调
+ * @param b     按键实例
+ * @param cb    回调函数（NULL 取消注册）
+ * @param arg   透传给回调的 user 参数（可为 NULL）
+ */
+void button_register_callback(button_t *b, button_event_cb_t cb, void *arg);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* BUTTON_H */

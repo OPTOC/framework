@@ -18,9 +18,9 @@
 #define BSP_LED_ERROR_PORT     GPIOA
 #define BSP_LED_ERROR_PIN      GPIO_PIN_14
 
-/* 按键引脚 */
+/* 按键引脚 (低电平有效，外部上拉) */
 #define BSP_BTN_USER_PORT      GPIOB
-#define BSP_BTN_USER_PIN       GPIO_PIN_0
+#define BSP_BTN_USER_PIN       GPIO_PIN_10
 
 /* ============================================================
  * UART 外设定义
@@ -96,7 +96,9 @@
 #define BSP_I2C1_DMA_STREAM_RX   DMA1_Stream0
 #define BSP_I2C1_DMA_CHANNEL     DMA_CHANNEL_1
 
-/* I2C2 - 备用 (PB10=SCL, PB11=SDA) */
+/* I2C2 - 备用 (PB10=SCL, PB11=SDA)
+ * 注意：PB10 与 BSP_BTN_USER_PIN 复用。若 I2C2 与按键同时启用将冲突，
+ * 使用前请确认板级只启用其中之一。当前默认仅启用按键。 */
 #define BSP_I2C2                 I2C2
 #define BSP_I2C2_SCL_PORT        GPIOB
 #define BSP_I2C2_SCL_PIN         GPIO_PIN_10
@@ -186,7 +188,7 @@
  * 完整 24 种枚举见 Middleware/utils/math/rotation.h。
  * 运行时可通过 mw_attitude_set_rotation() 覆盖此默认值。
  */
-#define BSP_IMU_ROTATION        0
+#define BSP_IMU_ROTATION        ROTATION_YAW_270
 
 /* ============================================================
  * 外设时钟使能辅助宏

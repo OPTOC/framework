@@ -61,6 +61,7 @@ Middleware/platform/mw_spi_stm32.c \
 Middleware/platform/mw_imu_stm32.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
+Middleware/device/button/button.c \
 Middleware/utils/mahony.c \
 Middleware/utils/math/vector3.c \
 Middleware/utils/math/rotation.c \
@@ -70,6 +71,7 @@ APP/app_uart.c \
 APP/app_pwm.c \
 APP/app_adc.c \
 APP/app_imu.c \
+APP/app_key.c \
 Core/Src/stm32f4xx_it.c \
 Core/Src/stm32f4xx_hal_msp.c \
 USB_DEVICE/App/usb_device.c \
@@ -182,6 +184,7 @@ C_INCLUDES =  \
 -IMiddleware/platform \
 -IMiddleware/device \
 -IMiddleware/device/imu \
+-IMiddleware/device/button \
 -IMiddleware/utils \
 -IMiddleware/os \
 -IAPP \
