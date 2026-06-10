@@ -12,6 +12,7 @@
 #include "mw_spi_stm32.h"
 #include "mw_imu_stm32.h"
 #include "attitude.h"
+#include "param.h"
 #include "debug.h"
 
 /* ============================================================
@@ -38,6 +39,9 @@ void mw_init(void)
     mw_imu_stm32_init();
     /* 姿态服务纯算法，平台无关；放到 mw_init 里统一初始化 */
     mw_attitude_init();
+
+    /* 参数管理器：纯算法，初始化注册表，业务后续 mw_param_register() */
+    mw_param_init();
 
     /* 通用日志系统：注册默认输出到 mw_printf */
     mw_log_init(mw_log_default_output);

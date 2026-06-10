@@ -31,7 +31,7 @@
  * ============================================================ */
 
 #define APP_IMU_PERIOD_MS          4     /* 250Hz 姿态解算 */
-#define APP_IMU_PRINT_PERIOD_MS    100   /* 10Hz 监控打印（线程内自行节流） */
+#define APP_IMU_PRINT_PERIOD_MS    1000   /* 10Hz 监控打印（线程内自行节流） */
 
 /* ICM-42688-P 当前默认配置（与 icm42688.c 默认 cfg 对应） */
 #define APP_IMU_GYRO_FS_DPS        2000

@@ -175,6 +175,25 @@
 #define BSP_SYSCLK_FREQ         168000000U /* 168MHz 系统时钟 */
 
 /* ============================================================
+ * 参数存储 Flash 扇区映射
+ * ============================================================
+ * 使用 STM32F405 最后两个 128KB 扇区作为参数存储区（双扇区乒乓）。
+ *   Sector 10  0x080C0000 ~ 0x080DFFFF   → SLOT_A
+ *   Sector 11  0x080E0000 ~ 0x080FFFFF   → SLOT_B
+ *
+ * 链接脚本 stm32f405rgtx_flash.ld 的 FLASH LENGTH 必须 ≤ 768KB
+ * （0x08000000 ~ 0x080BFFFF），即只允许 sector 0~9 用作 .text/.rodata。
+ *
+ * 跨芯片移植：修改这两个宏即可（保持 SLOT_A_ADDR < SLOT_B_ADDR；
+ * 两个扇区大小可以不一样，但建议相同以简化）。
+ */
+#define BSP_FLASH_PARAM_SLOT_A_SECTOR   FLASH_SECTOR_10
+#define BSP_FLASH_PARAM_SLOT_B_SECTOR   FLASH_SECTOR_11
+#define BSP_FLASH_PARAM_SLOT_A_ADDR     0x080C0000UL
+#define BSP_FLASH_PARAM_SLOT_B_ADDR     0x080E0000UL
+#define BSP_FLASH_PARAM_SLOT_SIZE       (128UL * 1024UL)
+
+/* ============================================================
  * IMU 安装方向（IMU 物理坐标系 → 机体坐标系）
  * ============================================================
  * 取值范围 0~25，对应 Middleware/utils/math/rotation.h 的 mw_rotation_t。

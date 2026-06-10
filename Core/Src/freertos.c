@@ -31,6 +31,7 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
+#include "app_param_test.h"
 
 /* USER CODE END Includes */
 
@@ -162,6 +163,14 @@ void StartDefaultTask(void *argument)
   /* 初始化按键应用（GPIOB10：单击/双击/长按） */
   app_key_init(&key_ctrl);
 
+  /* === 参数缓存测试 ===
+   *   1) 启动时把从 Flash 加载到的所有参数完整打印一次
+   *   2) 把按键事件接管到 Set1/Set2：单击=Set1, 长按=Set2
+   *      → 每次按键触发会写 RAM、save 到 Flash、再打印一次
+   *      → 断电重启后应能看到上次保存的那一组参数 */
+  app_param_test_print_all();
+  app_param_test_install_key_cb(&key_ctrl);
+
   /* Infinite loop */
   for(;;)
   {
@@ -173,7 +182,7 @@ void StartDefaultTask(void *argument)
     app_led_update(&led_ctrl);
 
     /* 更新 UART 发送（1Hz 发送） */
-    app_uart_update(&uart_ctrl);
+    // app_uart_update(&uart_ctrl);
 
     /* 更新 PWM Sweep（0→100→0% 循环） */
     // app_pwm_sweep_update(&pwm_ctrl);

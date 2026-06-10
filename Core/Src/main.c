@@ -28,6 +28,7 @@
 /* USER CODE BEGIN Includes */
 #include "bsp_gpio.h"
 #include "bsp_gpio_board.h"
+#include "app_param.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -152,6 +153,10 @@ int main(void)
   early_heartbeat_toggle();   /* 阶段 4: mw_init 完成 */
   /* mw_init 后再 print，UART 才能输出 */
   MW_LOG_I(TAG, "self-test done: PA13 toggled 5x");
+
+  /* 注册并从 Flash 加载所有持久化参数（IMU 校准 / PID 增益 / ...）。
+   * 必须在 mw_init() 之后、各 app 模块初始化（freertos 各 task）之前调用。 */
+  app_param_init_and_load();
   /* USER CODE BEGIN 2 */
 
   /* USER CODE END 2 */

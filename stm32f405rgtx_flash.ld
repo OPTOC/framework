@@ -63,7 +63,10 @@ MEMORY
 {
 RAM (xrw)      : ORIGIN = 0x20000000, LENGTH = 128K
 CCMRAM (xrw)      : ORIGIN = 0x10000000, LENGTH = 64K
-FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 1024K
+/* 注意：FLASH 长度从 1024K 缩减为 768K，预留 sector 10/11（最后 256KB）
+ * 给 Middleware/storage/param 模块作为参数存储区。
+ * 详见 BSP/board/bsp_board_conf.h 中的 BSP_FLASH_PARAM_SLOT_* 宏定义。 */
+FLASH (rx)      : ORIGIN = 0x8000000, LENGTH = 768K
 }
 
 /* Define output sections */
