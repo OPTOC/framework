@@ -2,30 +2,35 @@
  * @file button.c
  * @brief 通用多事件按键状态机实现
  * @details
- *  6 状态 FSM + 1 flag（is_second_press），10ms tick 轮询驱动。
+ *  5 状态 FSM + 1 flag（candidate_click），10ms tick 轮询驱动。
  *  事件通过 callback 同步通知，禁止在 callback 中阻塞。
  *
  *  状态机详见 button.h 头文件注释。
+ *
  *      IDLE
  *        └─ pressed ─> DEBOUNCING_PRESS
  *      DEBOUNCING_PRESS
  *        ├─ 抖动（DEBOUNCE_MS 内 released）─> IDLE
  *        └─ DEBOUNCE_MS 仍 pressed ─> PRESSED  [emit PRESS_DOWN]
  *      PRESSED
- *        ├─ released ─> WAIT_DBLCLICK         [emit PRESS_UP; is_second_press=false]
- *        └─ hold ≥ LONG_PRESS_MS ─> LONG_HOLD [emit LONG_PRESS_START]
+ *        ├─ released ─> WAIT_DBLCLICK         [emit PRESS_UP; candidate_click=true]
+ *        └─ hold ≥ LONG_PRESS_MS ─> LONG_READY [不 emit，等释放]
  *      WAIT_DBLCLICK
  *        ├─ DBLCLICK_GAP_MS 内 pressed ─> DEBOUNCING_PRESS
- *        │                                    [is_second_press=true; candidate=false]
+ *        │                                    [candidate_click 保留]
  *        └─ 超时 ─> IDLE                       [emit SINGLE_CLICK]
- *      DEBOUNCING_PRESS  (此时 is_second_press=true)
+ *      DEBOUNCING_PRESS  (此时 candidate_click=true)
  *        └─ DEBOUNCE_MS 仍 pressed ─> PRESSED [不再 emit PRESS_DOWN]
- *      PRESSED  (此时 is_second_press=true)
+ *      PRESSED  (此时 candidate_click=true)
  *        ├─ released ─> IDLE                  [emit DOUBLE_CLICK]
- *        └─ hold ≥ LONG_PRESS_MS ─> LONG_HOLD [emit LONG_PRESS_START]
- *      LONG_HOLD
- *        ├─ 每 REPEAT_MS ─> LONG_HOLD         [emit LONG_PRESS_REPEAT]
- *        └─ released ─> IDLE                  [emit LONG_PRESS_RELEASE]
+ *        └─ hold ≥ LONG_PRESS_MS ─> LONG_READY [不 emit]
+ *      LONG_READY
+ *        └─ released ─> IDLE                  [emit LONG_PRESS_START]
+ *
+ *  @par 长按 v2 语义
+ *  按下达到 LONG_PRESS_MS 后进入 LONG_READY 状态，**不发**任何事件。
+ *  只有在 LONG_READY 状态下检测到释放，才一次性发 LONG_PRESS_START。
+ *  这避免了"按到一半动作就被误触发"的人体直觉问题。
  */
 #include "button.h"
 #include <stddef.h>
@@ -70,7 +75,6 @@ app_ret_t button_init(button_t *b, mw_dev_t gpio, bool active_low)
     b->state           = BTN_STATE_IDLE;
     b->press_ms        = 0;
     b->release_ms      = 0;
-    b->last_repeat_ms  = 0;
     b->entered_ms      = 0;
     b->candidate_click = false;
     b->cb              = NULL;
@@ -129,7 +133,7 @@ void button_tick(button_t *b)
         break;
 
     /* ----------------------------------------------------------
-     * PRESSED - 稳定按下，等待释放或长按
+     * PRESSED - 稳定按下，等待释放或长按阈值
      * -------------------------------------------------------- */
     case BTN_STATE_PRESSED:
         if (!pressed) {
@@ -148,14 +152,12 @@ void button_tick(button_t *b)
                 button_emit(b, BTN_EVT_PRESS_UP);
             }
         } else if ((now - b->entered_ms) >= BUTTON_LONG_PRESS_MS) {
-            /* 持续按下达到长按阈值：进入 LONG_HOLD。
-             * 单击链路自然终止（candidate_click 清掉），
-             * 后续若释放就直接发 LONG_PRESS_RELEASE 而非 PRESS_UP。 */
-            b->state          = BTN_STATE_LONG_HOLD;
+            /* 持续按下达到长按阈值：进入 LONG_READY，等释放才发事件。
+             * 单击链路自然终止（candidate_click 清掉）。
+             * 不发任何事件，避免"按到一半就误触发"。 */
+            b->state          = BTN_STATE_LONG_READY;
             b->entered_ms     = now;
-            b->last_repeat_ms = now;
             b->candidate_click = false;
-            button_emit(b, BTN_EVT_LONG_PRESS_START);
         }
         break;
 
@@ -179,17 +181,16 @@ void button_tick(button_t *b)
         break;
 
     /* ----------------------------------------------------------
-     * LONG_HOLD - 长按期间，周期性发 REPEAT
+     * LONG_READY - 按满 LONG_PRESS_MS 等释放触发 LONG_PRESS_START
      * -------------------------------------------------------- */
-    case BTN_STATE_LONG_HOLD:
+    case BTN_STATE_LONG_READY:
         if (!pressed) {
+            /* 松手了：现在才发长按事件 */
             b->state      = BTN_STATE_IDLE;
             b->entered_ms = now;
-            button_emit(b, BTN_EVT_LONG_PRESS_RELEASE);
-        } else if ((now - b->last_repeat_ms) >= BUTTON_REPEAT_MS) {
-            b->last_repeat_ms = now;
-            button_emit(b, BTN_EVT_LONG_PRESS_REPEAT);
+            button_emit(b, BTN_EVT_LONG_PRESS_START);
         }
+        /* 仍按下：继续等释放，不发任何事件 */
         break;
 
     default:

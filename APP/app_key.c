@@ -21,8 +21,6 @@ static const char *app_key_event_name(button_event_t evt)
     case BTN_EVT_SINGLE_CLICK:       return "SINGLE_CLICK";
     case BTN_EVT_DOUBLE_CLICK:       return "DOUBLE_CLICK";
     case BTN_EVT_LONG_PRESS_START:   return "LONG_PRESS_START";
-    case BTN_EVT_LONG_PRESS_REPEAT:  return "LONG_PRESS_REPEAT";
-    case BTN_EVT_LONG_PRESS_RELEASE: return "LONG_PRESS_RELEASE";
     default:                         return "UNKNOWN";
     }
 }
