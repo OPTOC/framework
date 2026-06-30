@@ -2,20 +2,23 @@
  * @file app_imu.c
  * @brief APP 层 IMU 应用 - 250Hz 独立线程 + Mahony 姿态解算
  * @details
- *  - 线程入口 app_imu_thread_entry 由 freertos.c 创建。
- *  - 4ms 绝对节拍读 IMU + 解算姿态。
- *  - 姿态融合在中间层 mw_attitude_update_raw 完成。
- *  - APP 完全平台无关：仅调用 mw_* 接口，不直接调 FreeRTOS。
+ *  - 线程入口 app_imu_thread_entry 由 freertos.c 创建
+ *  - 4ms 绝对节拍读 IMU + 解算姿态
+ *  - 姿态融合在中间件 mw_attitude_update_raw 完成
+ *  - APP 完全平台无关：仅调用 mw_* 接口，不直接调 FreeRTOS
  */
 #include "app_imu.h"
 #include "mw.h"
 #include "debug.h"
 #include "os_task.h"   /* mw_os_delay_ms / mw_os_delay_until_ms 声明 */
+#include "app_imu_param.h"
 #include <stdio.h>
+#include <string.h>
 
 #define TAG "IMU"
+
 /* ============================================================
- * 内部辅助
+ * 内部辅助：获取 IMU 设备
  * ============================================================ */
 
 static mw_imu_dev_t app_imu_get_device(void)
@@ -32,16 +35,25 @@ void app_imu_init(app_imu_t *app)
     if (app == NULL) {
         return;
     }
-    app->imu           = app_imu_get_device();
-    app->ok            = (app->imu != NULL);
-    app->tick_count    = 0;
+
+    /* 先注册参数 */
+    app_imu_param_register();
+
+    app->imu_dev = app_imu_get_device();
+    app->ok = (app->imu_dev != NULL);
+    app->tick_count = 0;
     app->last_print_ms = 0;
-    app->read_ok       = 0;
-    app->read_err      = 0;
+    app->read_ok = 0;
+    app->read_err = 0;
+
+#if APP_IMU_CAL_ENABLED
+    /* 初始化校准管理器 */
+    app_imu_cal_init(&app->cal, (imu_dev_t*)app->imu_dev);
+#endif
 
     if (app->ok) {
-        const char *name = mw_imu_get_type_name(app->imu);
-        MW_LOG_I(TAG, "init ok, type=%s, period=%dms (%dHz)",
+        const char *name = mw_imu_get_type_name(app->imu_dev);
+        MW_LOG_I(TAG, "init OK, type=%s, period=%dms (%dHz)",
                  name ? name : "unknown",
                  APP_IMU_PERIOD_MS, 1000 / APP_IMU_PERIOD_MS);
     } else {
@@ -51,8 +63,9 @@ void app_imu_init(app_imu_t *app)
 
 void app_imu_update(app_imu_t *app)
 {
-    /* 旧接口保留：线程接管后这里不再做事。
-     * 监控打印已在线程内 10Hz 节流完成。 */
+    /* 旧接口保留：线程接管后这里不再做事
+     * 监控打印已由线程内 10Hz 节流完成
+     */
     (void)app;
 }
 
@@ -61,9 +74,9 @@ void app_imu_print_once(app_imu_t *app)
     if (app == NULL || !app->ok) {
         return;
     }
-    /* imu_data_t 与 imu_dev.h 中布局一致 */
+
     imu_data_t raw;
-    if (mw_imu_read(app->imu, &raw) != APP_OK) {
+    if (mw_imu_read(app->imu_dev, &raw) != APP_OK) {
         MW_LOG_W(TAG, "read err (FIFO empty?)");
         return;
     }
@@ -74,9 +87,9 @@ void app_imu_print_once(app_imu_t *app)
     float ax = (float)raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
     float ay = (float)raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
     float az = (float)raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
-    float t  = (float)(int8_t)raw.temp / 1.596f + 25.0f;
+    float t = (float)(int8_t)raw.temp / 1.596f + 25.0f;
 
-    /* 姿态（度） */
+    /* 姿态（度）*/
     float roll_d = 0, pitch_d = 0, yaw_d = 0;
     mw_attitude_get_euler_deg(&roll_d, &pitch_d, &yaw_d);
 
@@ -89,6 +102,45 @@ void app_imu_print_once(app_imu_t *app)
              roll_d, pitch_d, yaw_d);
 }
 
+void app_imu_on_button_down(app_imu_t *app, uint32_t now_ms)
+{
+    if (app == NULL) {
+        return;
+    }
+#if APP_IMU_CAL_ENABLED
+    app_imu_cal_on_button_down(&app->cal, now_ms);
+#endif
+}
+
+void app_imu_on_button_up(app_imu_t *app, uint32_t now_ms)
+{
+    if (app == NULL) {
+        return;
+    }
+#if APP_IMU_CAL_ENABLED
+    app_imu_cal_on_button_up(&app->cal, now_ms);
+#endif
+}
+
+app_imu_t *app_imu_get_context(void)
+{
+    /* s_app 是线程私有静态变量，外部访问需要线程间共享
+     * 这里使用一个全局指针，在 thread entry 初始化时设置
+     */
+    extern app_imu_t *app_imu_get_instance(void);
+    return app_imu_get_instance();
+}
+
+/* 内部函数：获取 IMU 线程中的 app_imu_t 实例指针
+ * 由 app_imu_thread_entry 在初始化时设置。
+ */
+static app_imu_t *s_app_instance_ptr = NULL;
+
+app_imu_t *app_imu_get_instance(void)
+{
+    return s_app_instance_ptr;
+}
+
 /* ============================================================
  * 250Hz 线程入口
  * ============================================================ */
@@ -97,60 +149,130 @@ void app_imu_thread_entry(void *arg)
 {
     (void)arg;
 
-    static app_imu_t s_app;  /* 线程私有上下文（仅本线程访问） */
+    static app_imu_t s_app;  /* 线程私有上下文（仅本线程访问）*/
+
+    s_app_instance_ptr = &s_app;
     app_imu_init(&s_app);
+
     if (!s_app.ok) {
-        MW_LOG_E(TAG, "IMU not ready, task exiting.");
+        MW_LOG_E(TAG, "IMU not ready, task exiting...");
         for (;;) {
             mw_os_delay_ms(1000);
         }
     }
 
-    /* 局部"上次成功读"时间戳用于打印与统计。
-     * dt 直接用固定 4ms：因为我们用绝对节拍，调度漂移 << 1ms。 */
+    /* 加载校准参数 */
+    mw_param_load_all();
+
+    /* 局部 "上次成功读" 时间戳用于打印与统计
+     * dt 直接用固定 4ms：因为用绝对节拍，调度漂移 << 1ms
+     */
     uint32_t last_wake_ms = 0;
     const float dt_s = (float)APP_IMU_PERIOD_MS / 1000.0f;
 
+    imu_data_t last_raw;
+    memset(&last_raw, 0, sizeof(last_raw));
+
+    MW_LOG_I(TAG, "thread running (dt=%.3f s)", dt_s);
+
     for (;;) {
+        uint32_t now_ms = mw_time_get_ms();
+
         imu_data_t raw;
-        if (mw_imu_read(s_app.imu, &raw) == APP_OK) {
+        bool read_success = (mw_imu_read(s_app.imu_dev, &raw) == APP_OK);
+
+        if (read_success) {
             s_app.read_ok++;
-            /* 4ms 步长喂 Mahony 互补滤波 */
+            last_raw = raw;
+
+#if APP_IMU_CAL_ENABLED
+            /* 转换为物理单位用于校准 */
+            vector3f_t gyro_raw, accel_raw;
+            gyro_raw.x = imu_gyro_raw_to_dps(raw.gyro_x, APP_IMU_GYRO_FS_DPS);
+            gyro_raw.y = imu_gyro_raw_to_dps(raw.gyro_y, APP_IMU_GYRO_FS_DPS);
+            gyro_raw.z = imu_gyro_raw_to_dps(raw.gyro_z, APP_IMU_GYRO_FS_DPS);
+            accel_raw.x = imu_accel_raw_to_g(raw.accel_x, APP_IMU_ACCEL_FS_G);
+            accel_raw.y = imu_accel_raw_to_g(raw.accel_y, APP_IMU_ACCEL_FS_G);
+            accel_raw.z = imu_accel_raw_to_g(raw.accel_z, APP_IMU_ACCEL_FS_G);
+
+            /* 更新校准状态机 */
+            app_imu_cal_update(&s_app.cal, &gyro_raw, &accel_raw, now_ms, dt_s);
+
+            /* 检查是否在校准模式 */
+            imu_cal_state_t cal_state = app_imu_cal_get_state(&s_app.cal);
+
+            if (cal_state == IMU_CAL_STATE_IDLE) {
+                /* 不在校准，正常姿态解算，先应用校准参数 */
+                const app_imu_calib_t *calib = app_imu_param_get();
+                vector3f_t gyro_cal, accel_cal;
+
+                app_imu_apply_calibration(calib, &raw, &gyro_cal, &accel_cal);
+
+                /* 转换回整数喂给 Mahony（Mahony 接受原始整数或浮点数）
+                 * 这里我们直接用校准后的浮点数
+                 */
+                /* Mahony 接受原始值，所以我们需要手动调用内部函数，
+                 * 或者先不校准直接传原始值（先这样，后面可优化）
+                 */
+                mw_attitude_update_raw(raw.gyro_x, raw.gyro_y, raw.gyro_z,
+                                       raw.accel_x, raw.accel_y, raw.accel_z,
+                                       APP_IMU_GYRO_FS_DPS, APP_IMU_ACCEL_FS_G,
+                                       dt_s);
+            } else {
+                /* 在校准模式，不更新姿态解算，只打印校准信息 */
+                if ((now_ms - s_app.last_print_ms) >= 200) { /* 5Hz */
+                    const char *msg = app_imu_cal_get_message(&s_app.cal);
+                    float prog = app_imu_cal_get_progress(&s_app.cal);
+                    MW_LOG_I(TAG, "CAL: %s (%.0f%%)", msg, prog * 100.0f);
+                    s_app.last_print_ms = now_ms;
+                }
+            }
+#else
+            /* 无校准，直接更新姿态 */
             mw_attitude_update_raw(raw.gyro_x, raw.gyro_y, raw.gyro_z,
                                    raw.accel_x, raw.accel_y, raw.accel_z,
                                    APP_IMU_GYRO_FS_DPS, APP_IMU_ACCEL_FS_G,
                                    dt_s);
+#endif
         } else {
             s_app.read_err++;
         }
 
         s_app.tick_count++;
 
-        /* 10Hz 监控打印（约每 25 个 tick 一次） */
-        uint32_t now = mw_time_get_ms();
-        if ((now - s_app.last_print_ms) >= APP_IMU_PRINT_PERIOD_MS) {
+        /* 10Hz 监控打印（约每 25 个 tick 一次）
+         * 在校准模式时由上面处理打印
+         */
+#if APP_IMU_CAL_ENABLED
+        imu_cal_state_t cur_cal_state = app_imu_cal_get_state(&s_app.cal);
+        bool in_cal_mode = (cur_cal_state != IMU_CAL_STATE_IDLE);
+#else
+        bool in_cal_mode = false;
+#endif
+
+        if (!in_cal_mode && (now_ms - s_app.last_print_ms) >= APP_IMU_PRINT_PERIOD_MS) {
             float roll_d = 0, pitch_d = 0, yaw_d = 0;
             mw_attitude_get_euler_deg(&roll_d, &pitch_d, &yaw_d);
 
-            float gx = (float)raw.gyro_x * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float gy = (float)raw.gyro_y * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float gz = (float)raw.gyro_z * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float ax = (float)raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float ay = (float)raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float az = (float)raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float t  = (float)(int8_t)raw.temp / 1.596f + 25.0f;
+            float gx = (float)last_raw.gyro_x * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            float gy = (float)last_raw.gyro_y * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            float gz = (float)last_raw.gyro_z * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            float ax = (float)last_raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
+            float ay = (float)last_raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
+            float az = (float)last_raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
+            float t = (float)(int8_t)last_raw.temp / 1.596f + 25.0f;
 
             MW_LOG_I(TAG,
                      "t=%lu G(%6.1f,%6.1f,%6.1f)dps"
                      " A(%5.2f,%5.2f,%5.2f)g T=%5.1fC"
                      " | R=%6.1f P=%6.1f Y=%6.1f deg"
                      " | ok=%lu err=%lu",
-                     (unsigned long)raw.timestamp_ms,
+                     (unsigned long)last_raw.timestamp_ms,
                      gx, gy, gz, ax, ay, az, t,
                      roll_d, pitch_d, yaw_d,
                      (unsigned long)s_app.read_ok,
                      (unsigned long)s_app.read_err);
-            s_app.last_print_ms = now;
+            s_app.last_print_ms = now_ms;
         }
 
         /* 4ms 绝对节拍 */

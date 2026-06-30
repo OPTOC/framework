@@ -31,7 +31,10 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
-#include "app_param_test.h"
+/* app_param_test 暂不使用（IMU 校准已接管按键事件）：
+ *   - 短按 -> IMU accel 校准 "确认面"
+ *   - 长按 3 秒 -> 启动 IMU 完整校准
+ * #include "app_param_test.h"  */
 
 /* USER CODE END Includes */
 
@@ -160,16 +163,14 @@ void StartDefaultTask(void *argument)
    * 此处不再调用 app_imu_init / app_imu_update。 */
   early_heartbeat_toggle();  /* 阶段 8: 初始化完成 */
 
-  /* 初始化按键应用（GPIOB10：单击/双击/长按） */
+  /* 初始化按键应用（GPIOB10：单击/双击/长按）
+   *   - 短按 -> IMU accel 校准 "确认面"
+   *   - 长按 3 秒 -> 启动 IMU 完整校准（先 gyro 静置，再 accel 六面）*/
   app_key_init(&key_ctrl);
 
-  /* === 参数缓存测试 ===
-   *   1) 启动时把从 Flash 加载到的所有参数完整打印一次
-   *   2) 把按键事件接管到 Set1/Set2：单击=Set1, 长按=Set2
-   *      → 每次按键触发会写 RAM、save 到 Flash、再打印一次
-   *      → 断电重启后应能看到上次保存的那一组参数 */
-  app_param_test_print_all();
-  app_param_test_install_key_cb(&key_ctrl);
+  /* app_param_test 已关闭（IMU 校准接管按键事件）*/
+  /* app_param_test_print_all(); */
+  /* app_param_test_install_key_cb(&key_ctrl); */
 
   /* Infinite loop */
   for(;;)

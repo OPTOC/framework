@@ -147,10 +147,10 @@ static void on_key_event(button_event_t evt, void *arg)
     (void)arg;
     switch (evt) {
     case BTN_EVT_SINGLE_CLICK:
-        app_param_test_apply_set1();
+        // app_param_test_apply_set1();
         break;
     case BTN_EVT_LONG_PRESS_START:
-        app_param_test_apply_set2();
+        // app_param_test_apply_set2();
         break;
     default:
         /* 不打扰：保持安静（默认 app_key 回调里的事件日志已经覆盖） */

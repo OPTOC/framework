@@ -66,6 +66,8 @@ Middleware/storage/param.c \
 Middleware/utils/mahony.c \
 Middleware/utils/debug.c \
 Middleware/utils/crc.c \
+Middleware/utils/accel_calibrator.c \
+Middleware/utils/gyro_calibrator.c \
 Middleware/utils/math/vector3.c \
 Middleware/utils/math/rotation.c \
 Middleware/os/os_task.c \
@@ -77,6 +79,7 @@ APP/app_adc.c \
 APP/app_imu.c \
 APP/app_key.c \
 APP/app_imu_param.c \
+APP/app_imu_cal.c \
 APP/app_pid_param.c \
 APP/app_param.c \
 APP/app_param_test.c \
@@ -195,6 +198,7 @@ C_INCLUDES =  \
 -IMiddleware/device/button \
 -IMiddleware/storage \
 -IMiddleware/utils \
+-IMiddleware/utils/math \
 -IMiddleware/os \
 -IAPP \
 -IUSB_DEVICE/App \

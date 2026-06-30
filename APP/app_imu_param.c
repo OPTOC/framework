@@ -4,6 +4,7 @@
  * @details 见 app_imu_param.h 顶部说明。
  */
 #include "app_imu_param.h"
+#include "accel_calibrator.h"
 #include "mw.h"
 #include "debug.h"
 #include <string.h>

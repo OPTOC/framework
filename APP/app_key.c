@@ -1,34 +1,68 @@
 /**
  * @file app_key.c
  * @brief APP 层按键应用 - 单按键封装实现
- * @details 默认注册 MW_LOG_I(TAG, ...) 调试回调，方便直接验证；
- *          业务可通过 app_key_register_callback() 替换为自定义处理。
+ * @details
+ *  - 按键事件回调：
+ *    * 短按：作为 IMU 六面校准的位置确认（"已放好，采样"）
+ *    * 长按 3 秒：触发 IMU 校准流程（先 gyro 静置，再 accel 六面）
+ *  - cal 只提供初始化 + 调用接口；app_key 负责按键状态机和事件分发。
  */
 #include "app_key.h"
+#include "app_imu.h"
 #include "mw.h"
 #include "debug.h"
 
 #define TAG "KEY"
+
 /* ============================================================
  * 内部：默认事件回调
+ *   - 把按键事件转发到 IMU 校准管理器
+ *   - 短按：通知 IMU 一次按键释放（短按/单击 = 确认当前面）
+ *   - 长按 3 秒：app_imu_cal_update 在内部检测后会自动启动校准
  * ============================================================ */
-
-static const char *app_key_event_name(button_event_t evt)
-{
-    switch (evt) {
-    case BTN_EVT_PRESS_DOWN:         return "PRESS_DOWN";
-    case BTN_EVT_PRESS_UP:           return "PRESS_UP";
-    case BTN_EVT_SINGLE_CLICK:       return "SINGLE_CLICK";
-    case BTN_EVT_DOUBLE_CLICK:       return "DOUBLE_CLICK";
-    case BTN_EVT_LONG_PRESS_START:   return "LONG_PRESS_START";
-    default:                         return "UNKNOWN";
-    }
-}
 
 static void app_key_default_cb(button_event_t evt, void *user_arg)
 {
     (void)user_arg;
-    MW_LOG_I(TAG, "%s", app_key_event_name(evt));
+    uint32_t now = mw_time_get_ms();
+
+    /* 取 IMU 上下文（按键任务和 IMU 任务分属不同线程，
+     * 此处只设置标志位，实际触发在校准状态机轮询时进行） */
+    app_imu_t *imu = app_imu_get_context();
+
+    switch (evt) {
+    case BTN_EVT_PRESS_DOWN:
+        MW_LOG_I(TAG, "PRESS_DOWN");
+        if (imu != NULL) {
+            app_imu_on_button_down(imu, now);
+        }
+        break;
+
+    case BTN_EVT_PRESS_UP:
+        MW_LOG_I(TAG, "PRESS_UP");
+        if (imu != NULL) {
+            app_imu_on_button_up(imu, now);
+        }
+        break;
+
+    case BTN_EVT_SINGLE_CLICK:
+        MW_LOG_I(TAG, "SINGLE_CLICK (confirm accel face)");
+        /* 短按 = 确认当前面（在 accel 校准中由 cal 状态机处理） */
+        break;
+
+    case BTN_EVT_DOUBLE_CLICK:
+        MW_LOG_I(TAG, "DOUBLE_CLICK");
+        break;
+
+    case BTN_EVT_LONG_PRESS_START:
+        MW_LOG_I(TAG, "LONG_PRESS_START (calibration trigger)");
+        /* 长按 3 秒后，app_imu_cal_update 会自动启动校准 */
+        break;
+
+    default:
+        MW_LOG_I(TAG, "event=%d", (int)evt);
+        break;
+    }
 }
 
 /* ============================================================
@@ -50,19 +84,20 @@ void app_key_init(app_key_t *k)
         return;
     }
 
-    /* 按键硬件为低电平有效（上拉输入） */
+    /* 按键硬件为低电平有效（上拉输入）*/
     if (button_init(&k->core, dev, true) != APP_OK) {
         MW_LOG_E(TAG, "init FAIL");
         return;
     }
 
-    /* 默认注册调试打印回调 */
+    /* 默认注册 IMU 校准事件回调 */
     button_register_callback(&k->core, app_key_default_cb, NULL);
 
-    /* 打印一次初始电平（按下=0，释放=1） */
+    /* 打印一次初始电平（按下=0，释放=1）*/
     mw_gpio_state_t level = mw_gpio_read(dev);
     MW_LOG_I(TAG, "init ok, level=%d (1=released, 0=pressed)",
              (int)(level == MW_GPIO_HIGH ? 1 : 0));
+    MW_LOG_I(TAG, "events: short=confirm face, long(3s)=start cal");
 }
 
 void app_key_update(app_key_t *k)
