@@ -31,6 +31,7 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
+#include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
 /* app_param_test 暂不使用（IMU 校准已接管按键事件）：
  *   - 短按 -> IMU accel 校准 "确认面"
  *   - 长按 3 秒 -> 启动 IMU 完整校准
@@ -79,6 +80,14 @@ const osThreadAttr_t imuThread_attributes = {
   .priority = (osPriority_t) osPriorityAboveNormal,  /* 高优先级（仅次于 PID 控制） */
 };
 
+/* Definitions for logTask (非阻塞日志 drain，最低优先级) */
+osThreadId_t logTaskHandle;
+const osThreadAttr_t logTask_attributes = {
+  .name = "logTask",
+  .stack_size = 256 * 4,  /* 1024 bytes: 128B chunk + HAL 发送 + FreeRTOS 开销 */
+  .priority = (osPriority_t) osPriorityLow,  /* 最低优先级：永不阻塞采集/控制线程 */
+};
+
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
 extern void app_imu_thread_entry(void *argument);
@@ -122,6 +131,8 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE BEGIN RTOS_THREADS */
   /* 250Hz IMU 姿态解算线程（高优先级、独立上下文） */
   imuThreadHandle = osThreadNew(app_imu_thread_entry, NULL, &imuThread_attributes);
+  /* 非阻塞日志 drain 任务（最低优先级，drain 环形缓冲到串口） */
+  logTaskHandle = osThreadNew(mw_log_port_task, NULL, &logTask_attributes);
   /* USER CODE END RTOS_THREADS */
 
   /* USER CODE BEGIN RTOS_EVENTS */

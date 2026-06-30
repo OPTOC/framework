@@ -59,6 +59,7 @@ Middleware/platform/mw_pwm_stm32.c \
 Middleware/platform/mw_adc_stm32.c \
 Middleware/platform/mw_spi_stm32.c \
 Middleware/platform/mw_imu_stm32.c \
+Middleware/platform/mw_log_port.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
 Middleware/device/button/button.c \

@@ -49,8 +49,9 @@ typedef struct {
     /* 监控统计 */
     uint32_t       tick_count;      /* 循环计数 */
     uint32_t       last_print_ms;
-    uint32_t       read_ok;
-    uint32_t       read_err;
+    uint32_t       read_ok;         /* 成功读到新样本的次数 */
+    uint32_t       read_nodata;     /* FIFO 本拍无新样本的次数（正常，非错误）*/
+    uint32_t       read_err;        /* 真实错误次数（SPI 失败 / FIFO 包头损坏）*/
 
     /* IMU 校准 */
 #if APP_IMU_CAL_ENABLED

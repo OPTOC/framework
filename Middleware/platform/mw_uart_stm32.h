@@ -33,6 +33,16 @@
  * ============================================================ */
 
 /**
+ * @brief 向 printf 所用串口整块阻塞发送原始字节
+ * @param data 数据缓冲区
+ * @param len  长度
+ * @return APP_OK / APP_ERR
+ * @note 供非阻塞日志任务 drain 环形缓冲、以及调度器启动前的日志回退使用。
+ *       一次 HAL 调用发送整块，避免逐字节开销。
+ */
+app_ret_t mw_uart_send_printf_raw(const uint8_t *data, size_t len);
+
+/**
  * @brief 获取调试串口设备
  * @return UART 设备句柄
  */

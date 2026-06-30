@@ -44,6 +44,7 @@ void app_imu_init(app_imu_t *app)
     app->tick_count = 0;
     app->last_print_ms = 0;
     app->read_ok = 0;
+    app->read_nodata = 0;
     app->read_err = 0;
 
 #if APP_IMU_CAL_ENABLED
@@ -76,8 +77,13 @@ void app_imu_print_once(app_imu_t *app)
     }
 
     imu_data_t raw;
-    if (mw_imu_read(app->imu_dev, &raw) != APP_OK) {
-        MW_LOG_W(TAG, "read err (FIFO empty?)");
+    app_ret_t rc = mw_imu_read(app->imu_dev, &raw);
+    if (rc == APP_NO_DATA) {
+        /* FIFO 暂无新样本：正常，不打印 */
+        return;
+    }
+    if (rc != APP_OK) {
+        MW_LOG_W(TAG, "read err (SPI/header)");
         return;
     }
 
@@ -179,9 +185,9 @@ void app_imu_thread_entry(void *arg)
         uint32_t now_ms = mw_time_get_ms();
 
         imu_data_t raw;
-        bool read_success = (mw_imu_read(s_app.imu_dev, &raw) == APP_OK);
+        app_ret_t  read_rc = mw_imu_read(s_app.imu_dev, &raw);
 
-        if (read_success) {
+        if (read_rc == APP_OK) {
             s_app.read_ok++;
             last_raw = raw;
 
@@ -234,7 +240,13 @@ void app_imu_thread_entry(void *arg)
                                    APP_IMU_GYRO_FS_DPS, APP_IMU_ACCEL_FS_G,
                                    dt_s);
 #endif
+        } else if (read_rc == APP_NO_DATA) {
+            /* FIFO 本拍无新样本：正常现象（ODR 与循环节拍的相位抖动，
+             * 或日志/调度造成的追赶式连读）。不推进姿态解算（避免重复积分
+             * 同一帧），仅计数，复用 last_raw 用于打印。 */
+            s_app.read_nodata++;
         } else {
+            /* 真实错误：SPI 通信失败 / FIFO 包头损坏（已触发 flush）*/
             s_app.read_err++;
         }
 
@@ -266,11 +278,12 @@ void app_imu_thread_entry(void *arg)
                      "t=%lu G(%6.1f,%6.1f,%6.1f)dps"
                      " A(%5.2f,%5.2f,%5.2f)g T=%5.1fC"
                      " | R=%6.1f P=%6.1f Y=%6.1f deg"
-                     " | ok=%lu err=%lu",
+                     " | ok=%lu nd=%lu err=%lu",
                      (unsigned long)last_raw.timestamp_ms,
                      gx, gy, gz, ax, ay, az, t,
                      roll_d, pitch_d, yaw_d,
                      (unsigned long)s_app.read_ok,
+                     (unsigned long)s_app.read_nodata,
                      (unsigned long)s_app.read_err);
             s_app.last_print_ms = now_ms;
         }

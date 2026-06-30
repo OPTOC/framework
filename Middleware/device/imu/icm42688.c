@@ -360,19 +360,19 @@ static int icm_fifo_burst_read(imu_dev_t *dev, uint8_t *buf, uint8_t count)
 
 static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
 {
-    if (dev == NULL || data == NULL) return -1;
+    if (dev == NULL || data == NULL) return IMU_READ_ERR;
     icm42688_priv_t *priv = (icm42688_priv_t *)dev->priv;
-    if (priv == NULL || !priv->initialized) return -1;
+    if (priv == NULL || !priv->initialized) return IMU_READ_ERR;
 
     mw_spi_dev_t bus = mw_spi_get_sensor();
-    if (bus == NULL) return -1;
+    if (bus == NULL) return IMU_READ_ERR;
 
     /* 1) 读 FIFO 计数（2 字节，big-endian 编码；已配置 INTF_CONFIG0=0xC0 LE） */
     uint8_t cnt_buf[3] = { 0, 0, 0 };
     if (mw_spi_transmit_receive(bus,
                                 (uint8_t[]){ ICMREG_FIFO_COUNTH | ICM_SPI_READ_FLAG, 0, 0 },
                                 cnt_buf, 3) != APP_OK) {
-        return -1;
+        return IMU_READ_ERR;
     }
     /* INT_CONFIG0=0xC0 已使能 LE，所以高低字节顺序与写入一致 */
     uint16_t fifo_count_le = (uint16_t)cnt_buf[1] | ((uint16_t)cnt_buf[2] << 8);
@@ -401,8 +401,8 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     priv->fifo_last_count = (uint8_t)(fifo_count > 255 ? 255 : fifo_count);
 
     if (fifo_count == 0) {
-        /* 没有新数据 */
-        return -1;
+        /* FIFO 暂无新样本：正常现象（非错误），调用方复用上一帧即可 */
+        return IMU_READ_NODATA;
     }
 
     /* 2) 分块读 FIFO 数据，每块最多 ICM42688_FIFO_CHUNK 个样本
@@ -421,7 +421,7 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     while (fifo_count > 0) {
         uint8_t n = (fifo_count > ICM42688_FIFO_CHUNK) ? ICM42688_FIFO_CHUNK : (uint8_t)fifo_count;
         if (icm_fifo_burst_read(dev, pkt_buf, n) != 0) {
-            return -1;
+            return IMU_READ_ERR;
         }
 
         /* 3) 解析每个 16 字节包，header 校验 */
@@ -433,7 +433,7 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
                 MW_LOG_W(TAG, "FIFO header bad: 0x%02X (idx=%d/%d) -> reset",
                          p->header, total_parsed + i, fifo_count);
                 icm_fifo_flush(dev);
-                return -1;
+                return IMU_READ_ERR;
             }
             /* 记录这一包的数据（被下一包覆盖也没关系，我们要最新一包） */
             last_valid_in_chunk = i;
@@ -455,7 +455,7 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
     }
 
     if (!any_valid) {
-        return -1;
+        return IMU_READ_NODATA;
     }
 
     /* 4) 填回 data（直接用记录的最近一包字段值，不再读 pkt_buf）
@@ -494,7 +494,7 @@ static int icm_op_read(imu_dev_t *dev, imu_data_t *data)
         }
         MW_LOG_D(TAG, "raw %s", hex);
     }
-    return 0;
+    return IMU_READ_OK;
 }
 
 static int icm_op_self_test(imu_dev_t *dev)

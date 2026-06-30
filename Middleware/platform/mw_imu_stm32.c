@@ -43,10 +43,14 @@ app_ret_t mw_imu_read(mw_imu_dev_t dev, void *data)
         return APP_ERR;
     }
     imu_dev_t *idev = (imu_dev_t *)dev;
-    if (imu_read(idev, (imu_data_t *)data) != 0) {
-        return APP_ERR;
+    /* 设备层三态返回：OK / NODATA(暂无新样本) / ERR(真实错误)
+     * 中间件如实映射给 APP 层，便于 APP 区分"正常空读"与"通信错误"。 */
+    int rc = imu_read(idev, (imu_data_t *)data);
+    switch (rc) {
+    case IMU_READ_OK:     return APP_OK;
+    case IMU_READ_NODATA: return APP_NO_DATA;
+    default:              return APP_ERR;
     }
-    return APP_OK;
 }
 
 const char *mw_imu_get_type_name(mw_imu_dev_t dev)

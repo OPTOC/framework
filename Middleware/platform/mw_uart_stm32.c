@@ -92,6 +92,15 @@ int mw_printf(const char *fmt, ...)
     return len;
 }
 
+app_ret_t mw_uart_send_printf_raw(const uint8_t *data, size_t len)
+{
+    if (printf_uart == NULL || data == NULL || len == 0) {
+        return APP_ERR;
+    }
+    /* 整块一次性阻塞发送（供日志任务/早期回退使用），避免逐字节调用开销 */
+    return (bsp_uart_send(printf_uart, data, len, 100) == BSP_OK) ? APP_OK : APP_ERR;
+}
+
 /* ============================================================
  * 设备获取实现
  * ============================================================ */

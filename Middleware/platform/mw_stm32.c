@@ -11,6 +11,7 @@
 #include "mw_adc_stm32.h"
 #include "mw_spi_stm32.h"
 #include "mw_imu_stm32.h"
+#include "mw_log_port.h"
 #include "attitude.h"
 #include "param.h"
 #include "debug.h"
@@ -18,14 +19,6 @@
 /* ============================================================
  * Middleware 初始化入口
  * ============================================================ */
-
-/**
- * @brief 默认日志输出：把已格式化的整行丢给 mw_printf
- */
-static void mw_log_default_output(const char *buf, size_t len)
-{
-    mw_printf("%.*s", (int)len, buf);
-}
 
 void mw_init(void)
 {
@@ -43,8 +36,9 @@ void mw_init(void)
     /* 参数管理器：纯算法，初始化注册表，业务后续 mw_param_register() */
     mw_param_init();
 
-    /* 通用日志系统：注册默认输出到 mw_printf */
-    mw_log_init(mw_log_default_output);
+    /* 通用日志系统：注册非阻塞输出后端（环形缓冲 + drain 任务）
+     * drain 任务由 freertos.c 以最低优先级创建。 */
+    mw_log_port_init();
 }
 
 /* ============================================================

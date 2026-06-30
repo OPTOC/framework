@@ -29,6 +29,7 @@
  */
 typedef enum {
     APP_OK      =  0,
+    APP_NO_DATA =  1,   /* 暂无新数据（非错误，如 FIFO 本拍为空） */
     APP_ERR     = -1,
     APP_NULL    = -2,
 } app_ret_t;
