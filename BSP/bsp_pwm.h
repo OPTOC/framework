@@ -151,8 +151,6 @@ bsp_ret_t bsp_pwm_register_capture_callback(bsp_pwm_dev dev,
 TIM_HandleTypeDef *bsp_pwm_get_timer_handle(bsp_pwm_dev dev);
 
 /**
- * @brief 获取定时器外设基地址
-/**
  * @brief 在已初始化的定时器上添加一个 PWM 通道
  * @details 用于在同一个 TIM 上配置多个通道，避免重复初始化 TIM
  *          （HAL 的 HAL_TIM_PWM_Init 不能对同一 TIM 多次调用）

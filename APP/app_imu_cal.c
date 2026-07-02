@@ -83,7 +83,7 @@ void app_imu_cal_init(app_imu_cal_t *cal, imu_dev_t *imu_dev)
     gyro_cal_init(&cal->gyro_cal);
     accel_cal_init(&cal->accel_cal);
 
-    /* 从Flash加载参数 */
+    /* 从参数缓存复制当前校准值；Flash 加载由 app_param_init_and_load() 统一完成。 */
     const app_imu_calib_t *saved = app_imu_param_get();
     if (saved != NULL) {
         cal->gyro_offset.x = saved->gyro_offset[0];
@@ -111,13 +111,7 @@ void app_imu_cal_update(app_imu_cal_t *cal,
         return;
     }
 
-    /* 检查长按触发 */
     if (cal->state == IMU_CAL_STATE_IDLE) {
-        if (cal->button_pressed &&
-            now_ms - cal->button_press_start_ms >= IMU_CAL_LONG_PRESS_MS) {
-            app_imu_cal_start(cal, now_ms);
-            cal->button_pressed = false;  /* 消费这次长按 */
-        }
         return;
     }
 
@@ -217,29 +211,19 @@ void app_imu_cal_update(app_imu_cal_t *cal,
 
 void app_imu_cal_on_button_down(app_imu_cal_t *cal, uint32_t now_ms)
 {
-    if (cal == NULL) {
-        return;
-    }
-
-    if (!cal->button_pressed) {
-        cal->button_pressed = true;
-        cal->button_press_start_ms = now_ms;
-    }
+    (void)cal;
+    (void)now_ms;
 }
 
 void app_imu_cal_on_button_up(app_imu_cal_t *cal, uint32_t now_ms)
 {
+    (void)now_ms;
     if (cal == NULL) {
         return;
     }
 
-    if (cal->button_pressed) {
-        uint32_t duration = now_ms - cal->button_press_start_ms;
-        if (duration < IMU_CAL_LONG_PRESS_MS) {
-            /* 短按点击 */
-            cal->button_clicked = true;
-        }
-        cal->button_pressed = false;
+    if (cal->state == IMU_CAL_STATE_ACCEL_WAIT_ORIENT) {
+        cal->button_clicked = true;
     }
 }
 
@@ -317,6 +301,8 @@ void app_imu_cal_start(app_imu_cal_t *cal, uint32_t now_ms)
     }
 
     MW_LOG_I(TAG, "calibration started!");
+
+    cal->button_clicked = false;
 
     /* 重置校准器 */
     gyro_cal_clear(&cal->gyro_cal);

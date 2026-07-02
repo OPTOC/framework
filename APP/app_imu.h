@@ -86,7 +86,7 @@ void app_imu_print_once(app_imu_t *app);
  *
  * @par 行为
  *  - 250Hz 绝对节拍（mw_os_delay_until_ms）
- *  - 每次循环：读最新 IMU 帧 -> 调 mw_attitude_update_raw
+ *  - 每次循环：读最新 IMU 帧 -> 应用校准 -> 调 mw_attitude_update
  *  - 每 10 次循环打印一次（10Hz 监控）
  *  - 永不返回
  */
@@ -105,6 +105,13 @@ void app_imu_on_button_down(app_imu_t *app, uint32_t now_ms);
  * @param now_ms 当前时间（毫秒）
  */
 void app_imu_on_button_up(app_imu_t *app, uint32_t now_ms);
+
+/**
+ * @brief 请求启动 IMU 校准
+ * @param app IMU 应用实例
+ * @param now_ms 当前时间（毫秒）
+ */
+void app_imu_start_calibration(app_imu_t *app, uint32_t now_ms);
 
 /**
  * @brief 获取当前 IMU 上下文（用于按键回调等场景）

@@ -4,7 +4,7 @@
  * @details Middleware/device/imu/imu_dev.h
  *          参考 requirements.md §三「统一设备接口规则」：
  *          同类设备必须提供一致的抽象接口（ops 回调 + drv_instance）。
- *          任何 IMU 驱动（如 mpu6xxx / icm20689）都必须实现并注册这组 ops，
+ *          任何 IMU 驱动（如 icm42688 / bmi270）都必须实现并注册这组 ops，
  *          APP 层只通过 imu_init / imu_read / imu_health 等宏访问设备。
  *
  *          Middleware 层本身不直接调用 BSP，本文件 100% 平台无关。
@@ -77,7 +77,7 @@ typedef struct {
  * @brief 设备操作接口（虚函数表）
  */
 typedef struct imu_dev_s {
-    const char            *name;          ///< 设备名，如 "mpu6500"
+    const char            *name;          ///< 设备名，如 "ICM-42688-P"
     int                  (*init)(struct imu_dev_s *dev);
     int                  (*read)(struct imu_dev_s *dev, imu_data_t *data);
     int                  (*self_test)(struct imu_dev_s *dev);
@@ -131,9 +131,10 @@ static inline __attribute__((always_inline)) float imu_temp_raw_to_c(int16_t raw
 }
 
 /**
- * @brief ICM-42688-P 温度原始值转 ℃（宏版本，避免跨 TU 链接问题）
- * @details ICM-42688 公式：T(°C) = raw/132.48 + 25
+ * @brief ICM-42688-P FIFO 温度原始值转 ℃（宏版本，避免跨 TU 链接问题）
+ * @details 当前驱动把 FIFO 包中的 8-bit 温度放入 imu_data_t.temp；
+ *          FIFO 8-bit 公式：T(°C) = raw/2.07 + 25。
  */
-#define imu_temp_raw_to_c_icm(raw)  ((float)(raw) / 132.48f + 25.0f)
+#define imu_temp_raw_to_c_icm(raw)  ((float)(int8_t)(raw) / 2.07f + 25.0f)
 
 #endif /* IMU_DEV_H */

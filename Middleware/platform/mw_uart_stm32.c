@@ -7,6 +7,7 @@
 #include "mw_uart_stm32.h"
 #include "bsp_uart.h"
 #include "bsp_uart_board.h"
+#include <stdio.h>
 #include <string.h>
 
 #define MW_UART_POOL_SIZE 8

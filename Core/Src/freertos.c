@@ -91,6 +91,7 @@ const osThreadAttr_t logTask_attributes = {
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
 extern void app_imu_thread_entry(void *argument);
+extern void early_heartbeat_toggle(void);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);

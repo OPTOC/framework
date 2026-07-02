@@ -50,7 +50,7 @@ extern "C" {
 #endif
 
 #ifndef BUTTON_LONG_PRESS_MS
-#define BUTTON_LONG_PRESS_MS     800     /* 长按阈值：按满此时间才算"长按" */
+#define BUTTON_LONG_PRESS_MS     3000     /* 长按阈值：按满此时间才算"长按" */
 #endif
 
 #ifndef BUTTON_DBLCLICK_GAP_MS

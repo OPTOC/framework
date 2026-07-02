@@ -8,7 +8,7 @@
  *  1. **定义结构** —— 用一个 plain struct 描述要持久化的数据；
  *  2. **写默认值** —— 一个无依赖的回调函数填默认值；
  *  3. **声明 group** —— 静态 mw_param_group_t 描述符；
- *  4. **早期注册** —— app_xxx_param_register() 在 mw_param_load_all() 之前调一次。
+ *  4. **集中注册** —— 在 app_param_init_and_load() 中调用 app_xxx_param_register()。
  *
  *  注册之后，业务代码读写 s_gains 即可；mw_param_save_all() 时数据会一并写入 Flash。
  *

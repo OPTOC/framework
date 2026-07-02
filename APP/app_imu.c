@@ -4,7 +4,7 @@
  * @details
  *  - 线程入口 app_imu_thread_entry 由 freertos.c 创建
  *  - 4ms 绝对节拍读 IMU + 解算姿态
- *  - 姿态融合在中间件 mw_attitude_update_raw 完成
+ *  - 姿态融合在中间件 mw_attitude_update 完成
  *  - APP 完全平台无关：仅调用 mw_* 接口，不直接调 FreeRTOS
  */
 #include "app_imu.h"
@@ -12,6 +12,7 @@
 #include "debug.h"
 #include "os_task.h"   /* mw_os_delay_ms / mw_os_delay_until_ms 声明 */
 #include "app_imu_param.h"
+#include "vector3.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -35,9 +36,6 @@ void app_imu_init(app_imu_t *app)
     if (app == NULL) {
         return;
     }
-
-    /* 先注册参数 */
-    app_imu_param_register();
 
     app->imu_dev = app_imu_get_device();
     app->ok = (app->imu_dev != NULL);
@@ -93,7 +91,7 @@ void app_imu_print_once(app_imu_t *app)
     float ax = (float)raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
     float ay = (float)raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
     float az = (float)raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
-    float t = (float)(int8_t)raw.temp / 1.596f + 25.0f;
+    float t = imu_temp_raw_to_c_icm(raw.temp);
 
     /* 姿态（度）*/
     float roll_d = 0, pitch_d = 0, yaw_d = 0;
@@ -125,6 +123,16 @@ void app_imu_on_button_up(app_imu_t *app, uint32_t now_ms)
     }
 #if APP_IMU_CAL_ENABLED
     app_imu_cal_on_button_up(&app->cal, now_ms);
+#endif
+}
+
+void app_imu_start_calibration(app_imu_t *app, uint32_t now_ms)
+{
+    if (app == NULL) {
+        return;
+    }
+#if APP_IMU_CAL_ENABLED
+    app_imu_cal_start(&app->cal, now_ms);
 #endif
 }
 
@@ -166,9 +174,6 @@ void app_imu_thread_entry(void *arg)
             mw_os_delay_ms(1000);
         }
     }
-
-    /* 加载校准参数 */
-    mw_param_load_all();
 
     /* 局部 "上次成功读" 时间戳用于打印与统计
      * dt 直接用固定 4ms：因为用绝对节拍，调度漂移 << 1ms
@@ -214,16 +219,16 @@ void app_imu_thread_entry(void *arg)
 
                 app_imu_apply_calibration(calib, &raw, &gyro_cal, &accel_cal);
 
-                /* 转换回整数喂给 Mahony（Mahony 接受原始整数或浮点数）
-                 * 这里我们直接用校准后的浮点数
-                 */
-                /* Mahony 接受原始值，所以我们需要手动调用内部函数，
-                 * 或者先不校准直接传原始值（先这样，后面可优化）
-                 */
-                mw_attitude_update_raw(raw.gyro_x, raw.gyro_y, raw.gyro_z,
-                                       raw.accel_x, raw.accel_y, raw.accel_z,
-                                       APP_IMU_GYRO_FS_DPS, APP_IMU_ACCEL_FS_G,
-                                       dt_s);
+                /* 校准在 IMU 物理坐标系中完成；姿态解算前再旋转到机体系。 */
+                mw_rotation_t rotation = mw_attitude_get_rotation();
+                vector3_rotate(&gyro_cal, rotation);
+                vector3_rotate(&accel_cal, rotation);
+
+                mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
+                                   gyro_cal.y * MW_DEG2RAD,
+                                   gyro_cal.z * MW_DEG2RAD,
+                                   accel_cal.x, accel_cal.y, accel_cal.z,
+                                   dt_s);
             } else {
                 /* 在校准模式，不更新姿态解算，只打印校准信息 */
                 if ((now_ms - s_app.last_print_ms) >= 200) { /* 5Hz */
@@ -272,7 +277,7 @@ void app_imu_thread_entry(void *arg)
             float ax = (float)last_raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
             float ay = (float)last_raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
             float az = (float)last_raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float t = (float)(int8_t)last_raw.temp / 1.596f + 25.0f;
+            float t = imu_temp_raw_to_c_icm(last_raw.temp);
 
             MW_LOG_I(TAG,
                      "t=%lu G(%6.1f,%6.1f,%6.1f)dps"

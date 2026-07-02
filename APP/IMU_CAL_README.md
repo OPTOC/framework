@@ -59,20 +59,20 @@ Middleware/utils/
 static app_key_t g_key;
 static app_imu_t *g_imu_ptr = NULL;  /* 用于回调 */
 
-/* 按键回调，转发给 IMU 校准 */
+/* 按键回调，转发为 IMU 校准业务命令 */
 static void key_event_cb(button_event_t evt, void *arg)
 {
     uint32_t now = mw_time_get_ms();
 
     switch (evt) {
-    case BTN_EVT_PRESS_DOWN:
-        if (g_imu_ptr) {
-            app_imu_on_button_down(g_imu_ptr, now);
-        }
-        break;
-    case BTN_EVT_PRESS_UP:
+    case BTN_EVT_SINGLE_CLICK:
         if (g_imu_ptr) {
             app_imu_on_button_up(g_imu_ptr, now);
+        }
+        break;
+    case BTN_EVT_LONG_PRESS_START:
+        if (g_imu_ptr) {
+            app_imu_start_calibration(g_imu_ptr, now);
         }
         break;
     default:
@@ -102,9 +102,14 @@ void MX_FREERTOS_Init(void)
 }
 ```
 
-### 2. 或者，更简单的方法：在 app_key_update 后直接调用
+### 2. 按键触发
 
-在 defaultTask 中，直接读取按键状态并转发给 IMU。
+`app_key` 的默认回调负责把按键事件转换成 IMU 校准命令：
+
+- 单击：确认当前六面校准姿态；
+- 按住 3 秒后释放：调用 `app_imu_start_calibration()` 启动完整校准。
+
+`app_imu_cal_update()` 只推进校准状态机，不读取按键状态。
 
 ### 3. 访问校准后的数据
 

@@ -227,43 +227,49 @@ static float calc_mean_squared_residuals(accel_calibrator_t *cal, const accel_ca
  */
 static void calc_jacobian(accel_calibrator_t *cal, const vector3f_t *sample, const accel_cal_param_t *param, float *jacobian)
 {
-    accel_cal_param_t param_plus = *param;
     uint8_t num_params = get_num_params(cal->fit_type);
 
-    /* 对每个参数求偏导 */
-    for (uint8_t i = 0; i < num_params; i++) {
-        float *var;
-        switch (i) {
-        case 0: var = &param_plus.offset.x; break;
-        case 1: var = &param_plus.offset.y; break;
-        case 2: var = &param_plus.offset.z; break;
-        case 3: var = &param_plus.scale.x; break;
-        case 4: var = &param_plus.scale.y; break;
-        case 5: var = &param_plus.scale.z; break;
-        case 6: var = &param_plus.cross.x; break;
-        case 7: var = &param_plus.cross.y; break;
-        case 8: var = &param_plus.cross.z; break;
-        default: var = NULL; break;
-        }
+    const float ox = param->offset.x;
+    const float oy = param->offset.y;
+    const float oz = param->offset.z;
+    const float sx = param->scale.x;
+    const float sy = param->scale.y;
+    const float sz = param->scale.z;
+    const float cx = param->cross.x;
+    const float cy = param->cross.y;
+    const float cz = param->cross.z;
 
-        if (var == NULL) {
-            jacobian[i] = 0.0f;
-            continue;
-        }
+    const float x = sample->x + ox;
+    const float y = sample->y + oy;
+    const float z = sample->z + oz;
 
-        float orig = *var;
-        float eps = fabsf(orig) * 1.0e-6f + 1.0e-8f;
+    const float A = sx * x + cx * y + cy * z;
+    const float B = cx * x + sy * y + cz * z;
+    const float C = cy * x + cz * y + sz * z;
+    const float len = sqrtf(A*A + B*B + C*C);
 
-        *var = orig + eps;
-        float r_plus = calc_residual(sample, &param_plus);
-
-        *var = orig - eps;
-        float r_minus = calc_residual(sample, &param_plus);
-
-        *var = orig;
-
-        jacobian[i] = (r_plus - r_minus) / (2.0f * eps);
+    for (uint8_t i = 0; i < 9; i++) {
+        jacobian[i] = 0.0f;
     }
+
+    if (len < 1.0e-6f) {
+        return;
+    }
+
+    jacobian[0] = -(A * sx + B * cx + C * cy) / len;
+    jacobian[1] = -(A * cx + B * sy + C * cz) / len;
+    jacobian[2] = -(A * cy + B * cz + C * sz) / len;
+    jacobian[3] = -(A * x) / len;
+    jacobian[4] = -(B * y) / len;
+    jacobian[5] = -(C * z) / len;
+
+    if (num_params > 6) {
+        jacobian[6] = -(A * y + B * x) / len;
+        jacobian[7] = -(A * z + C * x) / len;
+        jacobian[8] = -(B * z + C * y) / len;
+    }
+
+    return;
 }
 
 /**
@@ -341,16 +347,17 @@ static bool matrix_inverse(float *mat, float *inv, uint8_t n)
 /**
  * @brief 运行高斯-牛顿拟合
  */
-static void run_fit(accel_calibrator_t *cal)
+static bool run_fit(accel_calibrator_t *cal)
 {
     if (cal->sample_buffer == NULL) {
-        return;
+        return false;
     }
     // 获取需要标定的参数数量
     uint8_t num_params = get_num_params(cal->fit_type);
     // 计算当前参数和样本的均方残差作为初始适应度
     accel_cal_param_t fit_param = cal->param;
     float best_fitness = calc_mean_squared_residuals(cal, &fit_param);
+    bool fit_valid = false;
     /* (J_T J)Δp=−J_T F  Δp = (J_T J)^(-1) J_T F   F就是r就是残差 */
     for (uint8_t iter = 0; iter < ACCEL_CAL_MAX_ITERATIONS; iter++) {
         float JTJ[9][9] = {{0}};  /* J^T * J */
@@ -422,6 +429,8 @@ static void run_fit(accel_calibrator_t *cal)
             break;
         }
 
+        fit_valid = true;
+
         if (fitness < best_fitness) {
             best_fitness = fitness;
             cal->param = fit_param;
@@ -430,6 +439,7 @@ static void run_fit(accel_calibrator_t *cal)
     }
 
     cal->fitness = best_fitness;
+    return fit_valid;
 }
 
 /* ============================================================
@@ -589,19 +599,23 @@ void accel_cal_new_sample(accel_calibrator_t *cal,
         if (cal->samples_collected >= cal->num_samples) {
             /* 所有样本收集完毕，运行拟合 */
             MW_LOG_I(TAG, "running fit...");
-            run_fit(cal);
+            bool fit_ok = run_fit(cal);
 
             MW_LOG_I(TAG, "fit done: fitness=%.6f", cal->fitness);
             MW_LOG_I(TAG, "offset=(%.4f,%.4f,%.4f) scale=(%.4f,%.4f,%.4f)",
                      cal->param.offset.x, cal->param.offset.y, cal->param.offset.z,
                      cal->param.scale.x, cal->param.scale.y, cal->param.scale.z);
 
-            if (cal->fitness < cal->tolerance && accept_result(cal)) {
+            if (fit_ok && cal->fitness < cal->tolerance && accept_result(cal)) {
                 set_status(cal, ACCEL_CAL_SUCCESS);
                 MW_LOG_I(TAG, "calibration SUCCESS");
             } else {
                 set_status(cal, ACCEL_CAL_FAILED);
-                MW_LOG_E(TAG, "calibration FAILED");
+                if (!fit_ok) {
+                    MW_LOG_E(TAG, "calibration FAILED: fit did not converge");
+                } else {
+                    MW_LOG_E(TAG, "calibration FAILED");
+                }
             }
         } else {
             /* 继续等待下一个面 */

@@ -30,8 +30,9 @@
  *  常省略。上电默认 offset=0, scale=1, cross=0 时即"原始数据直通"。
  *
  * @par 与 Flash 的关系
- *  本模块在 init 时把结构注册到参数管理器（mw_param_register），加载/保存由
- *  上层调用 mw_param_load_all / mw_param_save_all 统一触发。
+ *  本模块通过 app_imu_param_register() 把结构注册到参数管理器
+ *  （mw_param_register），加载/保存由 app_param_init_and_load() /
+ *  app_param_save() 统一触发。
  *
  * @par 添加新参数的示例
  *  参考本文件 + app_imu_param.c：定义结构、写默认值回调、调
@@ -78,7 +79,7 @@ typedef struct {
 /**
  * @brief 注册 IMU 校准参数 group
  * @return 0=OK, 负数=失败（见 mw_param_ret_t）
- * @note   必须在 mw_param_load_all() 之前调用（通常在 app_imu_init 早期）。
+ * @note   必须在 mw_param_load_all() 之前调用（通常由 app_param_init_and_load() 统一调用）。
  */
 int app_imu_param_register(void);
 

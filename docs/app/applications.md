@@ -1,0 +1,142 @@
+# APP 应用说明
+
+> 路径：`APP/`。各应用平台无关，统一 `init()` + `update()` 模式，上下文由 `freertos.c` 静态持有。
+> 启用状态以 `Core/Src/freertos.c` 当前代码为准。
+
+---
+
+## 1. 启用状态总览
+
+| 应用 | 文件 | 载体 | 频率 | 状态 |
+|------|------|------|------|------|
+| IMU 姿态解算 | `app_imu` | `imuThread`（独立线程） | 250Hz / 4ms | ✅ 启用 |
+| IMU 校准 | `app_imu_cal` | 随 IMU 线程 | 250Hz | ✅ 启用 |
+| IMU 参数 | `app_imu_param` | — | — | ✅ 启用 |
+| 按键 | `app_key` | `defaultTask` | 10ms | ✅ 启用 |
+| LED 心跳 | `app_led` | `defaultTask` | 1Hz | ✅ 启用 |
+| 参数集中管理 | `app_param` / `app_pid_param` | `main()` 加载 | — | ✅ 启用 |
+| 非阻塞日志 drain | `mw_log_port_task` | `logTask` | 按需 | ✅ 启用 |
+| UART 发送演示 | `app_uart` | `defaultTask` | 1Hz | ⊘ 注释关闭 |
+| PWM 扫描演示 | `app_pwm` | `defaultTask` | 50ms | ⊘ 注释关闭 |
+| ADC 采样演示 | `app_adc` | `defaultTask` | 10Hz | ⊘ 注释关闭 |
+| 参数测试 | `app_param_test` | — | — | ⊘ 关闭（校准已接管按键） |
+| 集成示例 | `app_integration_example` | — | — | ⊘ 参考用 |
+
+---
+
+## 2. IMU 姿态解算线程（`app_imu`）
+
+独立高优先级线程，250Hz 绝对节拍读 IMU → 应用校准 → Mahony 解算 → 10Hz 节流打印监控。
+
+```c
+void app_imu_init(app_imu_t *app);          /* 取 IMU 句柄、初始化校准管理器 */
+void app_imu_thread_entry(void *arg);       /* 250Hz 线程入口（freertos.c 创建） */
+void app_imu_print_once(app_imu_t *app);
+app_imu_t *app_imu_get_context(void);       /* 跨线程访问 IMU 实例 */
+void app_imu_on_button_down/up(app_imu_t *app, uint32_t now_ms);  /* 按键转发 */
+```
+
+上下文记录三态读取统计用于诊断：`read_ok` / `read_nodata` / `read_err`。
+
+配置宏（`app_imu.h`）：`APP_IMU_PERIOD_MS=4`、`APP_IMU_PRINT_PERIOD_MS=1000`、`APP_IMU_GYRO_FS_DPS=2000`、`APP_IMU_ACCEL_FS_G=16`、`APP_IMU_CAL_ENABLED=1`。
+
+线程主循环（简化）：
+```c
+uint32_t last = 0;
+for (;;) {
+    imu_data_t d;
+    app_ret_t rc = mw_imu_read(imu, &d);
+    if (rc == APP_OK) {
+        app_imu_cal_update(&cal, &gyro_raw, &accel_raw, now, dt);  /* 校准状态机 */
+        if (cal idle) {
+            app_imu_apply_calibration(calib, &d, &gyro_cal, &accel_cal);
+            vector3_rotate(&gyro_cal, mw_attitude_get_rotation());
+            vector3_rotate(&accel_cal, mw_attitude_get_rotation());
+            mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
+                               gyro_cal.y * MW_DEG2RAD,
+                               gyro_cal.z * MW_DEG2RAD,
+                               accel_cal.x, accel_cal.y, accel_cal.z,
+                               dt);                                  /* Mahony */
+        }
+    } /* APP_NO_DATA 跳过；APP_ERR 计数 */
+    mw_os_delay_until_ms(&last, APP_IMU_PERIOD_MS);
+}
+```
+
+详见 [`../middleware/imu_attitude.md`](../middleware/imu_attitude.md)、[`../middleware/imu_calibration.md`](../middleware/imu_calibration.md)。
+
+---
+
+## 3. 按键（`app_key`）
+
+单按键（PB10，低电平有效），内嵌 `button_t` 状态机，事件转发给 IMU 校准。
+
+```c
+void app_key_init(app_key_t *k);                         /* 取 mw_get_btn_user() + 注册默认回调 */
+void app_key_update(app_key_t *k);                       /* 10ms tick → button_tick() */
+void app_key_register_callback(app_key_t *k, button_event_cb_t cb, void *arg);
+```
+
+**按键状态机**（`Middleware/device/button`）：消抖 20ms、通用长按阈值 800ms、双击窗口 250ms。事件：
+`BTN_EVT_PRESS_DOWN / PRESS_UP / SINGLE_CLICK / DOUBLE_CLICK / LONG_PRESS_START`。
+
+> `SINGLE_CLICK` 用于确认六面校准的当前面；`LONG_PRESS_START` 是通用按键事件，按满 800ms 并松手后触发。IMU 校准的 3 秒触发由 `app_key_default_cb()` 记录 `PRESS_DOWN` 到释放事件的时长完成；满足阈值时直接调用 `app_imu_start_calibration()`，校准状态机不读取按键状态。
+
+默认行为：单击 → 确认校准当前面；按住 3s 后释放 → 启动 IMU 校准。
+
+---
+
+## 4. 参数管理（`app_param` / `app_imu_param` / `app_pid_param`）
+
+集中注册所有 Flash 持久化参数 group，`main()` 中加载一次；各应用线程只读取 RAM 中的参数缓存，不重复注册/加载。
+
+```c
+void app_param_init_and_load(void);   /* 先全部 register，再 mw_param_load_all() */
+int  app_param_save(void);            /* 包装 mw_param_save_all（阻塞 1~4s） */
+
+const app_imu_calib_t *app_imu_param_get(void);
+app_imu_calib_t       *app_imu_param_get_mut(void);
+const app_pid_gains_t *app_pid_param_get(void);     /* PID 增益示例（9 floats） */
+```
+
+group id：`MW_PARAM_GROUP_IMU=0x0001`、`MW_PARAM_GROUP_PID=0x0002`。新增 group 步骤见 [`../middleware/param_storage.md`](../middleware/param_storage.md) §6。
+
+---
+
+## 5. LED 心跳（`app_led`）
+
+```c
+void app_led_init(app_led_t *led);    /* 取 mw_get_led_status()，初始点亮 */
+void app_led_update(app_led_t *led);  /* 10ms tick；每 500ms 翻转 → 1Hz */
+void app_led_set/toggle(...);
+```
+
+> 另有 `main.c` 用 PA0 做更底层的早期心跳（`early_heartbeat_*`），与本应用独立，用于验证程序在各启动阶段是否运行。
+
+---
+
+## 6. 演示应用（默认关闭）
+
+在 `defaultTask` 中已 `init` 但 `update` 被注释，按需取消注释启用：
+
+| 应用 | 接口 | 行为 |
+|------|------|------|
+| `app_uart` | `app_uart_init(&c, "Hello World!\r\n")` / `app_uart_update` | 1Hz 发字符串到 UART2，翻转 ERROR LED |
+| `app_pwm` | `app_pwm_sweep_init(&c, 2, 50)` / `app_pwm_sweep_update` | 占空比 0→100→0% 扫描，步进 2%、间隔 50ms |
+| `app_adc` | `app_adc_init(&c, 100)` / `app_adc_update` | 10Hz 采样电池 ADC，打印原始值 + 电压(mV) |
+
+---
+
+## 7. 启动与运行时
+
+```
+main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init()
+        → mw_init() → app_param_init_and_load() → osKernelStart()
+
+freertos.c 线程：
+  imuThread (AboveNormal, 4KB, 4ms)  : app_imu_thread_entry
+  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key update
+  logTask (Low, 1KB)                 : mw_log_port_task（日志 drain）
+```
+
+完整运行时模型见 [`../frame_design.md`](../frame_design.md) §五。

@@ -1,7 +1,7 @@
 /**
  * @file mw_spi_stm32.h
  * @brief Middleware 层 SPI 设备 STM32 平台抽象接口
- * @details 为 device/imu/mpu6xxx.c 等设备驱动提供不依赖具体 BSP API 的接口。
+ * @details 为 device/imu/icm42688.c 等设备驱动提供不依赖具体 BSP API 的接口。
  *          平台相关代码仅限 mw_spi_stm32.c，device 层通过本接口访问 SPI 总线。
  */
 #ifndef MW_SPI_STM32_H

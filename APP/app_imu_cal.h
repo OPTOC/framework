@@ -60,9 +60,7 @@ typedef struct {
     imu_cal_state_t state;
     uint32_t state_start_ms;
 
-    /* 按键状态 */
-    bool button_pressed;
-    uint32_t button_press_start_ms;
+    /* 外部输入事件 */
     bool button_clicked;
 
     /* 校准器 */
@@ -109,13 +107,15 @@ void app_imu_cal_update(app_imu_cal_t *cal,
 
 /**
  * @brief 通知按键按下
+ * @deprecated 校准触发应由 app_key 根据按键事件调用 app_imu_start_calibration()；
+ *             该接口保留用于兼容旧调用。
  * @param cal 校准管理器实例
  * @param now_ms 当前时间（毫秒）
  */
 void app_imu_cal_on_button_down(app_imu_cal_t *cal, uint32_t now_ms);
 
 /**
- * @brief 通知按键释放
+ * @brief 通知短按确认
  * @param cal 校准管理器实例
  * @param now_ms 当前时间（毫秒）
  */

@@ -1,91 +1,68 @@
-# Middleware 层需求规范
+# Middleware 层规范（现状）
 
 ## 一、职责
 
-中间层调用 BSP 接口，封装硬件功能细节。对 APP 提供**统一、简洁**的设备/协议/工具接口。
+中间层承上启下：对 APP 提供**统一、平台无关**的接口（`mw.h` 及各设备/工具头），内部调用 BSP 实现具体功能。芯片相关实现集中在 `platform/`。
 
-## 二、目录结构
+## 二、目录结构（已实现）
 
 ```
 Middleware/
-├── device/              # 设备驱动封装（调用 BSP）
-│   ├── imu/
-│   │   ├── imu_dev.h       # 统一 IMU 设备接口（抽象基类）
-│   │   ├── mpu6xxx.c/h    # MPU6000/6500/9250 驱动
-│   │   └── icm20689.c/h   # ICM20689 驱动
-│   ├── baro/
-│   │   ├── baro_dev.h      # 统一气压计接口
-│   │   ├── bmp280.c/h     # BMP280
-│   │   └── ms5611.c/h     # MS5611
-│   ├── mag/
-│   │   ├── mag_dev.h       # 统一罗盘接口
-│   │   └── qmc5883l.c/h   # QMC5883L
-│   ├── gps/
-│   │   ├── gps_dev.h       # 统一 GPS 接口
-│   │   ├── nmea.c/h       # NMEA 协议解析
-│   │   └── ublox.c/h      # UBX 协议解析
-│   ├── led/
-│   │   ├── led.c/h         # LED 状态指示
-│   │   └── led_pattern.h  # 闪烁模式定义
-│   ├── button/
-│   │   └── button.c/h     # 按键消抖（单击/双击/长按）
-│   ├── buzzer/
-│   │   └── buzzer.c/h     # 蜂鸣器音调控制
-│   ├── display/
-│   │   └── oled.c/h       # OLED SSD1306 驱动
-│   └── esc/
-│       └── esc.c/h        # ESC 控制（PWM/DShot）
-├── protocol/             # 通信协议（调用 BSP UART）
-│   ├── msp/
-│   │   ├── msp.c/h       # MSP 主处理
-│   │   ├── msp_protocol.h # 命令码定义
-│   │   └── msp_vmsg.c/h  # 虚拟消息
-│   ├── mavlink/
-│   │   └── mavlink.c/h   # MAVLink 封装
-│   └── can/
-│       └── dronecan.c/h  # DroneCAN
-├── utils/                # 公共工具（无 BSP 依赖，纯算法）
-│   ├── ringbuffer.c/h    # 环形缓冲区
-│   ├── filter.c/h        # 滤波器（低通/卡尔曼/滑动平均）
-│   ├── math_aux.c/h      # 数学工具（三角查表/向量运算）
-│   ├── time.c/h          # 时间工具（micros/millis，溢出安全）
-│   ├── crc.c/h           # CRC 校验
-│   ├── watchdog.c/h      # 看门狗封装
-│   └── debug.c/h         # 条件编译调试打印
-└── os/                   # OS 封装（调用 FreeRTOS）
-    ├── os_sem.c/h        # 信号量
-    ├── os_mutex.c/h      # 互斥锁
-    ├── os_queue.c/h      # 消息队列
-    ├── os_task.c/h       # 任务创建
-    └── os_timer.c/h      # 软件定时器
+├── mw.h                       # 对 APP 暴露的统一接口声明（设备 getter + 操作）
+├── platform/                  # 平台实现（STM32）——换芯片替换此目录
+│   ├── mw_stm32.c             # mw_init() 总入口，按序初始化各子模块
+│   ├── mw_gpio_stm32.c/h      # GPIO 适配（LED/按键句柄）
+│   ├── mw_uart_stm32.c/h      # UART 适配 + mw_printf + 整块原始发送
+│   ├── mw_pwm_stm32.c/h       # PWM 适配（0~100% ↔ BSP 占空比）
+│   ├── mw_adc_stm32.c/h       # ADC 适配
+│   ├── mw_time_stm32.c/h      # 时间戳 ms/us
+│   ├── mw_spi_stm32.c/h       # SPI 总线适配（供 IMU），软件 NSS
+│   ├── mw_imu_stm32.c/h       # IMU 设备封装 + 三态读取
+│   └── mw_log_port.c/h        # 非阻塞日志后端（环形缓冲 + drain 任务）
+├── device/
+│   ├── imu/                   # imu_dev.h 抽象 + icm42688 驱动 + attitude 姿态服务
+│   └── button/                # 按键状态机
+├── storage/
+│   └── param.c/h              # Flash 参数缓存（双扇区乒乓 + CRC32）
+├── utils/                     # 纯算法，不依赖 BSP/OS
+│   ├── mahony.c/h             # Mahony 互补滤波
+│   ├── accel_calibrator.c/h   # 加速度计六面椭球拟合
+│   ├── gyro_calibrator.c/h    # 陀螺仪静置零偏
+│   ├── crc.c/h                # CRC32-IEEE
+│   ├── debug.c/h              # 分级日志框架
+│   └── math/                  # vector3（含 24 种旋转）+ rotation
+└── os/
+    └── os_task.c/h            # mw_os_* 任务创建 + 相对/绝对周期延时
 ```
 
-## 三、统一设备接口规则
+## 三、分层与抽象规则
 
-同类设备必须提供一致的抽象接口：
+1. **接口与实现分离**：`mw.h` 平台无关；具体实现在 `platform/mw_*_stm32.c`，换芯片替换此目录。
+2. **设备 getter**：APP 通过 `mw_get_xxx()` 取不透明句柄，不感知底层创建过程。
+3. **统一设备抽象**：同类设备用虚函数表（如 `imu_dev_t` 的 `ops`），便于扩展不同型号。
+4. **utils 零依赖**：`utils/`（算法/数学/CRC/日志格式化）不调用 BSP/OS，可独立单元测试。
+5. **OS 收敛**：FreeRTOS/CMSIS-RTOS v2 细节封装在 `os/mw_os_*`，APP 不直接 include RTOS 头。
+6. **无动态分配**：句柄取自静态池；参数/校准缓冲均为静态。
 
-```c
-// 示例：imu_dev.h
-typedef struct {
-    const char* name;        // "mpu6500" / "icm20689"
-    int (*init)(void* inst);
-    int (*read)(void* inst, imu_data_t* data);
-} imu_dev_ops_t;
+## 四、关键机制
 
-typedef struct {
-    const char* name;
-    const imu_dev_ops_t* ops;
-    void* drv_instance;
-    imu_data_t data;
-} imu_dev_t;
+- **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
+- **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
+- **掉电安全参数**：双扇区乒乓 + CRC32，写一半掉电旧数据完好。见 [`param_storage.md`](param_storage.md)。
 
-#define imu_init(dev)   ((dev)->ops->init((dev)->drv_instance))
-#define imu_read(dev, d) ((dev)->ops->read((dev)->drv_instance, d))
-```
+## 五、相关文档
 
-## 四、禁止事项
+- [`platform_layer.md`](platform_layer.md) — 平台适配层细节
+- [`imu_attitude.md`](imu_attitude.md) — IMU 驱动 + 姿态解算
+- [`imu_calibration.md`](imu_calibration.md) — 校准算法与流程
+- [`logging.md`](logging.md) — 日志系统
+- [`param_storage.md`](param_storage.md) — 参数存储
 
-- 不得直接操作硬件寄存器（必须通过 BSP）
-- 不得包含飞行控制/导航等业务逻辑（属于 APP 层）
-- `utils/` 模块不得依赖 BSP 或 OS（纯算法）
-- 不得使用动态内存分配
+## 六、路线图（尚未实现）
+
+| 方向 | 模块 |
+|------|------|
+| 传感器 | `device/baro`(BMP280/MS5611)、`device/mag`(QMC5883L)、`device/gps`(NMEA/UBX) |
+| 协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can` |
+| 工具 | `utils/filter`(低通/卡尔曼)、`utils/ringbuffer` |
+| OS 封装 | `os_sem` / `os_mutex` / `os_queue` / `os_timer`（当前仅 `os_task`） |

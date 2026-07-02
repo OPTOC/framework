@@ -1,51 +1,81 @@
-# 移植指南
+# 移植指南（现状）
 
-## 一、移植原则
+换芯片 / 换板时，改动集中在 **BSP 层**（驱动 + 板级配置）与 **Middleware 平台子层**（`platform/mw_*_stm32.c`）。Middleware 抽象接口（`mw.h`）与 APP 层**零改动**。
 
-换芯片时，**只改 BSP 层**，Middleware 和 APP 完全不动。
+---
 
-## 二、移植步骤
+## 一、改动范围一览
 
-### Step 1 — 替换 BSP 实现
+| 范围 | 文件 | 何时改 |
+|------|------|--------|
+| **板级配置（首选）** | `BSP/board/bsp_board_conf.h` | 同芯片换板/换引脚：只改这里 |
+| 板级实例化 | `BSP/board/bsp_*_board.c` | 增删外设实例（如多一路 UART） |
+| BSP 通用驱动 | `BSP/bsp_*.c` | 换芯片系列（F4→F7/H7/G4）适配 HAL 差异 |
+| 平台适配层 | `Middleware/platform/mw_*_stm32.c` | 换芯片/换 RTOS 时适配 |
+| 链接脚本 | `stm32f405rgtx_flash.ld` | 换芯片 Flash 大小/参数区 |
+| 构建 | `Makefile` | 改源文件清单/芯片宏/启动文件 |
+| CubeMX | `framework.ioc` + `Core/` | 重新生成 HAL 初始化与时钟 |
 
-```
-保留： BSP/bsp_gpio.h     BSP/bsp_spi.h     BSP/bsp_uart.h ...
-修改： BSP/board/bsp_board.c
-       BSP/board/bsp_board_conf.h
-       BSP/bsp_gpio.c     BSP/bsp_spi.c     ...
-```
+---
 
-在 `BSP/` 下创建新的芯片目录（如 `BSP/bsp_stm32f7/`），重新实现所有 `bsp_*.c` 文件。
+## 二、同芯片换板（最常见）
 
-### Step 2 — 修改引脚映射
-
-仅在 `BSP/board/bsp_board_conf.h` 中修改引脚宏定义：
+只改 `BSP/board/bsp_board_conf.h` 中的映射宏，例如：
 
 ```c
-// bsp_board_conf.h
-#define BSP_IO_LED_STATUS  GPIO_PIN_5    // 改为新芯片对应引脚
-#define BSP_IO_MPU_CS      GPIO_PIN_4    // 改为新芯片对应引脚
-#define BSP_IO_UART1_TX    GPIO_PIN_9    // 改为新芯片对应引脚
-// ...
+/* GPIO */
+#define BSP_LED_STATUS_PORT   GPIOA
+#define BSP_LED_STATUS_PIN    GPIO_PIN_13
+#define BSP_BTN_USER_PORT     GPIOB
+#define BSP_BTN_USER_PIN      GPIO_PIN_10
+
+/* UART：实例 + TX/RX 引脚 */
+/* PWM：TIM 实例 + 通道 + 频率/分辨率（BSP_PWM_FREQ_HZ / BSP_PWM_RESOLUTION） */
+/* I2C/SPI：实例 + SCL/SDA 或 SCK/MISO/MOSI/CS + DMA 流/通道 */
+/* ADC：实例 + 通道 + DMA */
+
+/* IMU 安装方向（24 种旋转之一） */
+#define BSP_IMU_ROTATION      ROTATION_YAW_270
+
+/* Flash 参数扇区 */
+#define BSP_FLASH_PARAM_SLOT_A_SECTOR  FLASH_SECTOR_10
+#define BSP_FLASH_PARAM_SLOT_B_SECTOR  FLASH_SECTOR_11
+#define BSP_FLASH_PARAM_SLOT_A_ADDR    0x080C0000UL
+#define BSP_FLASH_PARAM_SLOT_B_ADDR    0x080E0000UL
 ```
 
-### Step 3 — 重新生成 Core 层
+各 `bsp_*_board.c` 会读取这些宏构造 `bsp_xxx_config_t` 并调用 `bsp_xxx_init()`，无需改动驱动代码。
 
-使用新芯片的 STM32CubeMX 生成 `Core/` 目录，替换原有的 HAL 库文件。
+> 若 LED/按键用到 SWD 引脚（PA13/14/15、PB3/4），`bsp_board_init()` 会自动关闭 SWD/JTAG（见 `bsp_board.c`）。
 
-### Step 4 — 修改构建配置
+---
 
-在 `CMakeLists.txt` 中指向新芯片的 BSP 源文件路径和链接脚本。
+## 三、换芯片系列（F4 → F7/H7/G4 等）
 
-### Step 5 — 编译验证
+1. **CubeMX**：用新芯片重建 `framework.ioc`，生成 `Core/`、时钟配置、启动文件。
+2. **HAL 适配**：`BSP/bsp_*.c` 中涉及 HAL 寄存器/句柄差异处适配（如 H7 的 DMA、Flash 扇区不同）。
+3. **平台子层**：检查 `Middleware/platform/mw_*_stm32.c`（多数仅转发 BSP，改动少）。
+4. **链接脚本 + 参数区**：按新芯片 Flash 大小调整 `LENGTH` 与 `BSP_FLASH_PARAM_*`（见 [`middleware/param_storage.md`](middleware/param_storage.md) §Q5）。
+5. **Makefile**：换 `-mcpu`/`-mfpu`、`-DSTM32xxxx`、启动文件、HAL 源清单。
 
-确保 Middleware 和 APP 零改动通过编译。
+---
 
-## 三、验收标准
+## 四、验收标准
 
-| 检查项 | 预期结果 |
-|--------|---------|
-| APP 层源码 | 无任何 `#include "bsp_*.h"` |
-| Middleware/device 源码 | 仅 `#include "bsp_*.h"`，无 `#include "app_*.h"` |
-| BSP 层源码 | 仅 `#include "stm32xxx_hal.h"` 等芯片头文件 |
-| 换芯片后 Middleware/APP | 零文件修改，编译通过 |
+| 检查项 | 预期 |
+|--------|------|
+| APP 层源码 | 无任何 `#include "bsp_*.h"` / `stm32*.h` / `FreeRTOS.h` / `cmsis_os.h` |
+| Middleware 平台无关部分（device / utils / 公共接口） | 不 include BSP/HAL/RTOS；`utils/` 不依赖 BSP/OS |
+| 平台子层（`platform/`） | 仅此目录 + BSP 与芯片强相关 |
+| 换板（改 `bsp_board_conf.h`） | Middleware/APP 零改动，编译通过 |
+
+---
+
+## 五、移植检查清单
+
+- [ ] `bsp_board_conf.h` 引脚/外设/DMA/时钟全部对应新硬件
+- [ ] `BSP_IMU_ROTATION` 与 IMU 实际安装方向一致
+- [ ] 链接脚本 FLASH 长度预留了参数扇区，且与 `BSP_FLASH_PARAM_*` 匹配
+- [ ] `Makefile` 芯片宏/启动文件/源清单更新
+- [ ] `make` 通过；上电后 PA0 心跳翻转、串口有 `MW_LOG_I` 输出
+- [ ] `mw_get_imu()` 非 NULL（IMU WHOAMI 识别成功）

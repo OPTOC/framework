@@ -1,13 +1,19 @@
 # 嵌入式飞控框架设计文档
 
+> 本文档描述**当前已实现**的框架现状（as-built）。文末「未来路线图」列出已规划但尚未落地的模块。
+> 目标芯片：STM32F405RGT6（Cortex-M4F，168MHz，1MB Flash，192KB RAM）。
+
+---
+
 ## 一、设计目标
 
 | 目标 | 说明 |
 |------|------|
-| **强移植性** | 换芯片时只改动 BSP 层，APP 层零改动 |
-| **分层清晰** | 严格遵循 BSP → Middleware → APP 的单向依赖 |
-| **中间层抽象** | 中间层封装硬件细节，对 APP 提供统一、简洁的接口 |
-| **参考成熟框架** | 吸收 Betaflight 的任务调度效率、ArduPilot 的模块化设计、INAV 的分层思路 |
+| **强移植性** | 换芯片时只改动 BSP 层 + 平台适配层；Middleware 抽象接口与 APP 层零改动 |
+| **分层清晰** | 严格遵循 `BSP → Middleware → APP` 的单向依赖；OS 细节由 Middleware 封装 |
+| **中间层抽象** | 中间层用「不透明句柄 + 设备 getter」封装硬件细节，对 APP 提供统一接口 |
+| **参考成熟框架** | 吸收 ArduPilot 的模块化与算法（校准/姿态/参数存储均参考 AP 实现） |
+| **实时性优先** | 250Hz IMU 姿态解算独立高优先级线程；日志非阻塞，永不拖慢采集/控制 |
 
 ---
 
@@ -15,496 +21,241 @@
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                            APP 层 (应用层)                             │
-│  flight_control/  navigation/  telemetry/  commander/  estimator/   │
+│                            APP 层 (应用层，平台无关)                   │
+│  app_imu(250Hz姿态线程) · app_imu_cal(六面校准) · app_key(按键)       │
+│  app_param/app_imu_param/app_pid_param(参数) · app_led/uart/pwm/adc   │
 └────────────────────────────┬────────────────────────────────────────┘
-                             │ 调用 Middleware 提供的统一接口
+                             │ 仅调用 Middleware 接口（mw.h / attitude.h / param.h ...）
 ┌────────────────────────────▼────────────────────────────────────────┐
 │                         Middleware 层 (中间层)                         │
-│  device/ (传感器/执行器封装) │ protocol/ (MSP/MAVLink等) │ utils/ (公共工具) │
+│  接口声明: mw.h          平台实现: platform/mw_*_stm32.c               │
+│  device/ (icm42688+imu_dev, button) · storage/ (param 双扇区乒乓)     │
+│  utils/  (mahony, accel/gyro 校准, vector3/rotation, crc, debug)      │
+│  os/     (mw_os_* 任务/延时封装)                                       │
 └────────────────────────────┬────────────────────────────────────────┘
-                             │ 调用 BSP 提供的硬件操作接口
+                             │ 调用 BSP 句柄式接口
 ┌────────────────────────────▼────────────────────────────────────────┐
 │                           BSP 层 (板级抽象层)                          │
-│  board/ (板级初始化) │ bsp_*/ (SPI/I2C/UART/GPIO/TIMER/ADC/DMA/INT) │
+│  通用驱动: bsp_gpio/uart/pwm/adc/i2c/spi/flash                         │
+│  板级实例: board/bsp_*_board.c + bsp_board_conf.h(引脚/外设映射)       │
 └────────────────────────────┬────────────────────────────────────────┘
-                             │ 基于 CMSIS + HAL
+                             │ 基于 CMSIS + STM32 HAL
 ┌────────────────────────────▼────────────────────────────────────────┐
-│                         芯片原厂库 / RTOS                              │
-│            CMSIS-Core + STM32 HAL + FreeRTOS + USB                    │
+│                  芯片原厂库 / RTOS / USB                               │
+│        CMSIS-Core + STM32F4 HAL + FreeRTOS(CMSIS-RTOS v2) + USB CDC    │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+**关键分层纪律**：
+- APP 层不出现任何 `bsp_*.h` / `stm32f4xx*.h` / `FreeRTOS.h` / `cmsis_os.h`，只 include `app.h` / `mw.h` 及 Middleware 头。
+- Middleware 抽象接口（`mw.h`）平台无关；具体实现集中在 `Middleware/platform/mw_*_stm32.c`，换芯片时替换此目录。
+- BSP 通用驱动（`bsp_gpio.c` 等）只依赖 HAL；引脚/外设差异集中在 `BSP/board/bsp_board_conf.h`。
+
 ---
 
-## 三、目录结构
+## 三、目录结构（现状）
 
 ```
 framework/
-├── BSP/                          # 【BSP 层】板级抽象层
-│   ├── board/
-│   │   ├── bsp_board.c/h         # 板级初始化入口
-│   │   └── bsp_board_conf.h      # 板级配置（引脚/外设映射表）
-│   │
-│   ├── bsp_gpio.c/h             # GPIO 封装（初始化/读写/中断）
-│   ├── bsp_spi.c/h              # SPI 总线封装
-│   ├── bsp_i2c.c/h              # I2C 总线封装（阻塞 + DMA）
-│   ├── bsp_uart.c/h             # UART 封装（发送/接收/DMA）
-│   ├── bsp_timer.c/h            # 定时器封装（PWM/输入捕获/周期中断）
-│   ├── bsp_adc.c/h              # ADC 封装（单通道/多通道/DMA）
-│   ├── bsp_dma.c/h              # DMA 封装（通道管理/传输完成回调）
-│   ├── bsp_int.c/h              # 中断管理封装（注册/使能/优先级）
-│   ├── bsp_pwm.c/h              # PWM 输出封装
-│   ├── bsp_flash.c/h             # Flash 读写封装
-│   ├── bsp_rcc.c/h               # 时钟配置封装
-│   └── bsp_can.c/h               # CAN 总线封装
+├── BSP/                              # 【BSP 层】板级抽象层
+│   ├── bsp_ret.h                     # 统一返回码 BSP_OK/ERR/TIMEOUT/BUSY/NODEV
+│   ├── bsp_gpio.c/h                  # GPIO（句柄式 init/读写/翻转/中断）
+│   ├── bsp_uart.c/h                  # UART（阻塞/中断/DMA）
+│   ├── bsp_pwm.c/h                   # PWM 输出 + 输入捕获（多通道复用）
+│   ├── bsp_adc.c/h                   # ADC（轮询/中断/DMA）
+│   ├── bsp_i2c.c/h                   # I2C 主机（阻塞/中断/DMA + 内存读写）
+│   ├── bsp_spi.c/h                   # SPI（阻塞/中断/DMA + 软件 NSS）
+│   ├── bsp_flash.c/h                 # 片内 Flash 读写擦除（扇区映射）
+│   └── board/
+│       ├── bsp_board.c/h             # 板级初始化入口（含 SWD/JTAG 释放）
+│       ├── bsp_board_conf.h          # ★ 引脚/外设/DMA/时钟/Flash 扇区映射
+│       └── bsp_{gpio,uart,pwm,adc,i2c,spi}_board.c/h   # 各外设板级实例化
 │
-│   └── template/                 # 移植模板（BSP 层跨芯片参考）
-│       ├── bsp_spi_template.c
-│       ├── bsp_i2c_template.c
-│       └── ...
-│
-├── Middleware/                    # 【中间层】硬件功能封装
-│   │
-│   ├── device/                   # 设备驱动封装
+├── Middleware/                       # 【中间层】
+│   ├── mw.h                          # 中间层统一接口声明（设备 getter + 操作）
+│   ├── platform/                     # 平台实现（STM32），换芯片替换此目录
+│   │   ├── mw_stm32.c                # mw_init() 初始化总入口
+│   │   ├── mw_gpio_stm32.c/h         # GPIO 适配（LED/按键句柄）
+│   │   ├── mw_uart_stm32.c/h         # UART 适配 + mw_printf + 原始整块发送
+│   │   ├── mw_pwm_stm32.c/h          # PWM 适配（0~100% → BSP 占空比）
+│   │   ├── mw_adc_stm32.c/h          # ADC 适配（电池电压）
+│   │   ├── mw_time_stm32.c/h         # 时间戳（ms/us）
+│   │   ├── mw_spi_stm32.c/h          # SPI 总线适配（供 IMU 使用）
+│   │   ├── mw_imu_stm32.c/h          # IMU 设备封装 + 三态读取
+│   │   └── mw_log_port.c/h           # ★ 非阻塞日志后端（环形缓冲 + drain 任务）
+│   ├── device/
 │   │   ├── imu/
-│   │   │   ├── mpu6xxx.c/h       # MPU6000/MPU6500/MPU9250 驱动
-│   │   │   ├── icm20689.c/h      # ICM20689 驱动
-│   │   │   └── imu_dev.h         # 统一 IMU 设备接口
-│   │   ├── baro/
-│   │   │   ├── bmp280.c/h        # BMP280 气压计
-│   │   │   ├── ms5611.c/h        # MS5611 气压计
-│   │   │   └── baro_dev.h        # 统一气压计接口
-│   │   ├── mag/
-│   │   │   ├── qmc5883l.c/h      # QMC5883L 电子罗盘
-│   │   │   └── mag_dev.h         # 统一罗盘接口
-│   │   ├── gps/
-│   │   │   ├── nmea.c/h          # NMEA 协议解析
-│   │   │   ├── ublox.c/h         # UBX 协议解析
-│   │   │   └── gps_dev.h         # 统一 GPS 接口
-│   │   ├── led/
-│   │   │   ├── led.c/h           # LED 状态指示（普通IO + WS2812）
-│   │   │   └── led_pattern.h     # LED 闪烁模式定义
-│   │   ├── button/
-│   │   │   └── button.c/h        # 按键消抖 + 事件（单击/长按/双击）
-│   │   ├── buzzer/
-│   │   │   └── buzzer.c/h        # 蜂鸣器音调/旋律控制
-│   │   ├── display/
-│   │   │   └── oled.c/h          # OLED 显示驱动（SSD1306）
-│   │   ├── encoder/
-│   │   │   └── encoder.c/h       # 旋转编码器
-│   │   ├── esc/
-│   │   │   └── esc.c/h           # ESC 控制（PWM / DShot）
-│   │   └── rangefinder/
-│   │       └── vl53l0x.c/h       # 激光测距
-│   │
-│   ├── protocol/                 # 通信协议
-│   │   ├── msp/
-│   │   │   ├── msp.c/h           # MSP 协议主处理
-│   │   │   ├── msp_protocol.h    # MSP 命令码定义
-│   │   │   └── msp_vmsg.c/h     # 虚拟消息（类 MSP）
-│   │   ├── mavlink/
-│   │   │   ├── mavlink.c/h       # MAVLink 封装
-│   │   │   └── mavlink_msg.h    # 常用消息定义
-│   │   └── can/
-│   │       └── dronecan.c/h      # DroneCAN 协议
-│   │
-│   ├── utils/                    # 公共工具
-│   │   ├── ringbuffer.c/h        # 环形缓冲区
-│   │   ├── filter.c/h            # 滤波器（低通/卡尔曼/滑动平均）
-│   │   ├── math_aux.c/h          # 数学工具（sin/cos查表/atan2/向量运算）
-│   │   ├── time.c/h              # 时间工具（micros/millis/溢出安全）
-│   │   ├── crc.c/h               # CRC 校验
-│   │   ├── watchdog.c/h          # 看门狗封装
-│   │   └── debug.c/h             # 调试打印（条件编译）
-│   │
-│   └── os/                       # 操作系统适配
-│       ├── os_sem.c/h            # 信号量封装
-│       ├── os_mutex.c/h          # 互斥锁封装
-│       ├── os_queue.c/h          # 消息队列封装
-│       ├── os_task.c/h           # 任务创建封装
-│       └── os_timer.c/h          # 软件定时器封装
+│   │   │   ├── imu_dev.h             # 统一 IMU 抽象接口（虚函数表 + 三态返回码）
+│   │   │   ├── icm42688.c/h          # ICM-42688-P/V 驱动（FIFO + AAF）
+│   │   │   ├── icm42688_regs.h       # 寄存器/位/FIFO 包定义
+│   │   │   └── attitude.c/h          # 姿态解算服务（封装 Mahony + 轴向重映射）
+│   │   └── button/
+│   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按）
+│   ├── storage/
+│   │   └── param.c/h                 # Flash 参数缓存（双扇区乒乓 + CRC32）
+│   ├── utils/
+│   │   ├── mahony.c/h                # Mahony 互补滤波（6 轴 / 9 轴）
+│   │   ├── accel_calibrator.c/h      # 加速度计六面椭球拟合（高斯-牛顿）
+│   │   ├── gyro_calibrator.c/h       # 陀螺仪静置零偏校准（多批次收敛）
+│   │   ├── crc.c/h                   # CRC32-IEEE 802.3（无表按位）
+│   │   ├── debug.c/h                 # 分级日志框架（ERR/WRN/INF/DBG）
+│   │   └── math/
+│   │       ├── vector3.c/h           # 3D 向量 + 24 种坐标轴旋转
+│   │       └── rotation.c/h          # 旋转枚举与名称
+│   └── os/
+│       └── os_task.c/h               # mw_os_* 任务创建 + 相对/绝对周期延时
 │
-├── APP/                           # 【APP 层】应用层（完全平台无关）
-│   ├── app.h                      # APP 全局头文件，包含版本/配置宏
-│   │
-│   ├── flight_control/           # 飞行控制核心
-│   │   ├── app_pid.c/h           # PID 控制器
-│   │   ├── app_imu.c/h           # 姿态解算（互补滤波/EKF）
-│   │   ├── app_mixer.c/h         # 电机混控（多旋翼/固定翼）
-│   │   ├── app_attitude.c/h      # 姿态控制（角速率/角度）
-│   │   └── app_failsafe.c/h      # 失控保护
-│   │
-│   ├── navigation/               # 导航系统
-│   │   ├── app_pos_ctrl.c/h     # 位置控制
-│   │   └── app_gps_rescue.c/h   # GPS 返航
-│   │
-│   ├── estimator/               # 状态估计
-│   │   └── app_state_est.c/h    # 状态估计器（融合 IMU/GPS/气压计）
-│   │
-│   ├── commander/               # 命令解析
-│   │   ├── app_rc.c/h           # 遥控信号解析
-│   │   ├── app_mode.c/h         # 飞行模式管理
-│   │   └── app_arm.c/h          # 解锁/加锁逻辑
-│   │
-│   └── telemetry/               # 遥测与地面站
-│       ├── app_telemetry.c/h   # 遥测数据打包
-│       └── app_blackbox.c/h    # 黑盒记录
+├── APP/                              # 【APP 层】平台无关
+│   ├── app.h                         # 版本/返回码 app_ret_t/时间戳类型
+│   ├── app_imu.c/h                   # 250Hz IMU 姿态解算线程
+│   ├── app_imu_cal.c/h               # IMU 校准状态机（陀螺 + 加速度六面）
+│   ├── app_imu_param.c/h             # IMU 校准参数 group（18 floats）
+│   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
+│   ├── app_param.c/h                 # 参数集中注册 + load_all/save_all 包装
+│   ├── app_pid_param.c/h             # PID 增益参数 group（示例）
+│   ├── app_param_test.c/h            # 参数测试/演示（默认关闭）
+│   ├── app_led.c/h                   # LED 心跳演示（1Hz，启用）
+│   ├── app_uart.c/h                  # UART 发送演示（默认关闭）
+│   ├── app_pwm.c/h                   # PWM 扫描演示（默认关闭）
+│   ├── app_adc.c/h                   # ADC 采样演示（默认关闭）
+│   └── app_integration_example.c/h  # 按键+IMU 集成参考示例
 │
-├── Core/                         # 【系统层】STM32CubeMX 生成
-│   ├── Inc/                     # HAL 头文件
-│   └── Src/                     # HAL 源文件 + 中断处理
-│
-├── OS/                          # 【RTOS 层】FreeRTOS
-│   ├── FreeRTOS/
-│   ├── os_tasks.c/h             # 系统任务定义（传感器任务/控制任务/通信任务）
-│   └── os_scheduler.c/h         # 任务调度配置
-│
-├── CMakeLists.txt               # CMake 构建配置
-├── framework.ioc                 # STM32CubeMX 工程文件
-├── linker/
-│   └── STM32F405RGTx_FLASH.ld   # 链接脚本
-└── docs/
-    ├── frame_design.md          # 本文档
-    ├── porting_guide.md         # 移植指南
-    └── module_api.md            # 模块 API 参考
+├── Core/                             # STM32CubeMX 生成（系统层）
+│   ├── Inc/ Src/                     # HAL 配置、main.c、freertos.c、中断、USB 时钟
+│   └── Src/main.c                    # 启动序列 + SystemClock_Config
+├── Drivers/                          # CMSIS + STM32F4 HAL
+├── Middlewares/                      # FreeRTOS + ST USB Device Library（原厂）
+├── USB_DEVICE/                       # USB CDC（虚拟串口）
+├── Makefile                          # ★ 主构建（arm-none-eabi-gcc）
+├── framework.ioc                     # STM32CubeMX 工程
+├── stm32f405rgtx_flash.ld            # 链接脚本（FLASH 截断至 768K 预留参数区）
+├── startup_stm32f405xx.s             # 启动文件
+└── docs/                             # 本文档目录
 ```
 
 ---
 
 ## 四、各层职责与依赖规则
 
-### 4.1 BSP 层职责
+### 4.1 BSP 层
 
-BSP 层是**直接对应硬件**的最底层封装，其职责：
+直接对应硬件的最底层封装，**零业务逻辑**。设计要点：
 
-| 模块 | 职责 | 对上层暴露 |
-|------|------|-----------|
-| `bsp_gpio` | 初始化/读写/中断配置 | `bsp_gpio_init()`, `bsp_gpio_write()`, `bsp_gpio_irq_register()` |
-| `bsp_spi` | SPI 总线读写（DMA/阻塞） | `bsp_spi_transfer()`, `bsp_spi_register_cb()` |
-| `bsp_i2c` | I2C 总线读写（DMA/阻塞） | `bsp_i2c_write_reg()`, `bsp_i2c_read_reg()` |
-| `bsp_uart` | 串口发送/接收（DMA/中断） | `bsp_uart_write()`, `bsp_uart_read()`, `bsp_uart_set_rx_cb()` |
-| `bsp_timer` | 定时器 PWM/输入捕获/溢出中断 | `bsp_timer_pwm_start()`, `bsp_timer_capture()`, `bsp_timer_attach_int()` |
-| `bsp_adc` | ADC 采样（轮询/DMA） | `bsp_adc_read()`, `bsp_adc_read_dma()` |
-| `bsp_dma` | DMA 通道配置与传输管理 | `bsp_dma_start()`, `bsp_dma_set_cb()` |
-| `bsp_int` | 中断优先级管理 | `bsp_int_enable()`, `bsp_int_priority()` |
-| `bsp_flash` | 片上 Flash 读写 | `bsp_flash_write()`, `bsp_flash_erase()` |
-| `bsp_rcc` | 系统时钟配置 | `bsp_clock_init()`, `bsp_clock_get_sysclk()` |
-| `bsp_board` | 系统启动入口、引脚映射表 | `bsp_board_init()`, `BSP_IO_XXX` 宏定义 |
+- **不透明句柄**：`typedef struct bsp_xxx_dev_s *bsp_xxx_dev`，`bsp_xxx_init(&cfg)` 返回句柄，后续操作传句柄。
+- **统一返回码**：`bsp_ret_t`（`BSP_OK/ERR/TIMEOUT/BUSY/NODEV`）。
+- **三种传输模式**：UART/SPI/I2C/ADC 均提供阻塞 / 中断（IT）/ DMA 三套接口。
+- **板级实例化分离**：通用驱动放 `BSP/*.c`；具体引脚/外设/DMA 流在 `board/bsp_*_board.c`，全部宏集中于 `bsp_board_conf.h`。
+- **特殊处理**：`bsp_board_init()` 在启动时检测 LED 是否占用 SWD 引脚（PA13/14），若是则直接寄存器操作释放 SWD/JTAG。
 
-**BSP 层设计原则**：
-- **零业务逻辑**：只做寄存器操作和参数传递
-- **统一返回码**：`BSP_OK` / `BSP_ERR` / `BSP_TIMEOUT`
-- **回调机制**：DMA 传输完成、串口接收中断等通过回调通知上层
-- **引脚宏定义**：在 `bsp_board_conf.h` 中集中定义所有引脚映射，跨芯片时仅修改此处
+详见 [`bsp/bsp_api.md`](bsp/bsp_api.md)。
 
-### 4.2 Middleware 层职责
+### 4.2 Middleware 层
 
-中间层是**连接 BSP 和 APP 的桥梁**，调用 BSP 接口实现具体功能：
+承上启下，分为**接口（平台无关）**与**实现（平台相关）**两部分：
 
-| 模块 | 依赖 BSP | 为 APP 提供 |
-|------|---------|-----------|
-| `mpu6xxx.c` | `bsp_spi` | `mpu6xxx_read_accel()`, `mpu6xxx_read_gyro()`, `mpu6xxx_self_test()` |
-| `bmp280.c` | `bsp_spi` 或 `bsp_i2c` | `bmp280_read_pressure()`, `bmp280_read_temp()` |
-| `qmc5883l.c` | `bsp_i2c` | `qmc5883l_read_mag()` |
-| `nmea.c` / `ublox.c` | `bsp_uart` | `gps_parse()`, `gps_get_data()` |
-| `led.c` | `bsp_gpio` 或 `bsp_timer_pwm` | `led_set_pattern()`, `led_update()` |
-| `button.c` | `bsp_gpio` + `bsp_timer` | `button_event_t` (单击/双击/长按回调) |
-| `buzzer.c` | `bsp_timer_pwm` | `buzzer_play_note()`, `buzzer_play_melody()` |
-| `oled.c` | `bsp_spi` | `oled_clear()`, `oled_print()`, `oled_draw()` |
-| `esc.c` | `bsp_timer_pwm` | `esc_set_throttle()` |
-| `msp.c` | `bsp_uart` | MSP 命令注册/响应 |
-| `ringbuffer.c` | 无（纯算法） | `rb_init()`, `rb_push()`, `rb_pop()` |
-| `filter.c` | 无 | `lpf_calc()`, `kalman_filter()`, `moving_avg()` |
+| 子目录 | 角色 | 依赖 |
+|--------|------|------|
+| `mw.h` | 对 APP 暴露的统一接口声明 | — |
+| `platform/mw_*_stm32.c` | `mw.h` 在 STM32 上的实现（调 BSP） | BSP |
+| `device/imu` | ICM-42688 驱动 + `imu_dev` 抽象 + `attitude` 姿态服务 | `mw_spi` / utils |
+| `device/button` | 按键状态机 | `mw_gpio`（句柄由 APP 传入） |
+| `storage/param` | Flash 参数缓存（双扇区乒乓 + CRC） | `bsp_flash` |
+| `utils/*` | 纯算法（Mahony / 校准 / 向量 / CRC / 日志），**不依赖 BSP/OS** | — |
+| `os/os_task` | `mw_os_*` 封装 FreeRTOS/CMSIS-RTOS v2 | cmsis_os2 |
 
-**中间层设计原则**：
-- **统一设备接口**：同类设备（如不同型号 IMU）提供一致的 `*_dev.h` 接口，APP 不感知具体型号
-- **静态实例化**：设备对象在板级配置文件中静态创建，不使用动态内存分配
-- **零 OS 依赖**（utils 模块）：`ringbuffer` / `filter` / `math_aux` 等工具库不依赖 RTOS，纯 C 实现
+核心机制：
+- **设备 getter**：APP 通过 `mw_get_led_status()` / `mw_get_imu()` 等取得句柄，不关心底层实例如何创建。
+- **IMU 三态读取**：`mw_imu_read()` 返回 `APP_OK`（有新样本）/ `APP_NO_DATA`（FIFO 本拍为空，正常）/ `APP_ERR`（通信错误），区分跳帧与故障。
+- **非阻塞日志**：`debug.c` 产生日志 → `mw_log_port` 压入 2KB 环形缓冲 → 最低优先级 `logTask` 整块 drain 到串口，采集/控制线程永不被串口阻塞。
 
-### 4.3 APP 层职责
+详见 [`middleware/platform_layer.md`](middleware/platform_layer.md)、[`middleware/imu_attitude.md`](middleware/imu_attitude.md)、[`middleware/logging.md`](middleware/logging.md)、[`middleware/param_storage.md`](middleware/param_storage.md)。
 
-APP 层是**完全平台无关**的业务逻辑层：
+### 4.3 APP 层
 
-| 模块 | 依赖 Middleware | 核心功能 |
-|------|----------------|---------|
-| `app_pid` | 无 | 通用 PID 控制器 |
-| `app_imu` | `mpu6xxx` + `qmc5883l` | 姿态解算（四元数/欧拉角） |
-| `app_mixer` | `app_imu` | 电机混控表驱动 |
-| `app_attitude` | `app_pid` | 角速率环 + 角度环控制 |
-| `app_rc` | `button` | 遥控通道解析 |
-| `app_mode` | `app_rc` | 飞行模式切换状态机 |
-| `app_failsafe` | `app_rc` + `app_mixer` | 失控检测与保护 |
-| `app_pos_ctrl` | `app_pid` | 位置环控制 |
-| `app_gps_rescue` | `app_pos_ctrl` + `gps` | GPS 返航 |
-| `app_telemetry` | `msp` | 遥测数据打包发送 |
+完全平台无关的业务逻辑层。当前实现聚焦在 **IMU 姿态解算 + 校准 + 参数持久化**，并保留若干外设演示应用：
 
-**APP 层设计原则**：
-- **无任何 BSP 调用**：不直接操作任何硬件寄存器
-- **无任何芯片特定代码**：不使用 `stm32f4xx.h` 等芯片头文件
-- **无 OS 特定 API**：通过 Middleware 的 `os_*` 封装间接使用 RTOS
-- **纯数据流驱动**：传感器数据 → 滤波 → 估计 → 控制 → 混控 → 输出
+| 模块 | 形态 | 状态 | 功能 |
+|------|------|------|------|
+| `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准 → Mahony 解算 |
+| `app_imu_cal` | 状态机 | 启用 | 长按 3s 触发陀螺 + 加速度六面校准 |
+| `app_imu_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
+| `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU 校准 |
+| `app_led` | 10ms tick | 启用 | 1Hz 状态灯心跳 |
+| `app_uart` / `app_pwm` / `app_adc` | 10ms tick | 默认关闭 | 外设演示（在 `freertos.c` 中注释） |
+
+详见 [`app/applications.md`](app/applications.md)。
 
 ---
 
-## 五、接口设计规范
+## 五、运行时模型（FreeRTOS）
 
-### 5.1 BSP 接口模板
+启动序列（`main.c`）：
 
-```c
-// bsp_xxx.h
-#ifndef BSP_XXX_H
-#define BSP_XXX_H
-
-#include <stdint.h>
-#include "bsp_ret.h"          // 统一返回码
-
-// 统一返回码定义
-typedef enum {
-    BSP_OK = 0,
-    BSP_ERR = -1,
-    BSP_TIMEOUT = -2,
-    BSP_BUSY = -3,
-} bsp_ret_t;
-
-// 设备句柄（不透明类型）
-typedef struct bsp_xxx_handle_s* bsp_xxx_dev;
-
-// 回调函数类型
-typedef void (*bsp_xxx_callback_t)(void* user_data);
-
-// 配置结构体
-typedef struct {
-    uint32_t param1;
-    uint8_t  param2;
-    bsp_xxx_callback_t callback;
-    void* user_data;
-} bsp_xxx_config_t;
-
-// 接口函数
-bsp_ret_t bsp_xxx_init(bsp_xxx_dev* dev, const bsp_xxx_config_t* cfg);
-bsp_ret_t bsp_xxx_deinit(bsp_xxx_dev dev);
-bsp_ret_t bsp_xxx_operation(bsp_xxx_dev dev, void* data, uint32_t len);
-
-#endif
+```
+early_heartbeat_init()      // HAL_Init 前手动点亮 PA0 心跳，验证程序运行
+HAL_Init() → SystemClock_Config()   // 168MHz（HSE 8MHz ×PLL）
+bsp_board_init()            // 板级外设初始化（GPIO/UART/PWM/ADC/I2C/SPI）
+mw_init()                   // Middleware 初始化（设备映射/IMU/姿态/参数/日志后端）
+app_param_init_and_load()   // 注册所有参数 group 并从 Flash 加载（RTOS 启动前）
+osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 ```
 
-### 5.2 Middleware 设备接口模板（统一设备抽象）
+三个 FreeRTOS 线程（`freertos.c`）：
 
-```c
-// imu_dev.h （以 IMU 为例）
-#ifndef IMU_DEV_H
-#define IMU_DEV_H
+| 线程 | 优先级 | 栈 | 周期 | 职责 |
+|------|--------|-----|------|------|
+| `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → Mahony 姿态解算 → 10Hz 节流打印 |
+| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键更新（演示应用按需启用） |
+| `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 
-#include <stdint.h>
-
-// IMU 数据结构（统一格式）
-typedef struct {
-    int16_t acc_raw[3];      // 原始加速度计数据
-    int16_t gyro_raw[3];     // 原始陀螺仪数据
-    float   acc_mps2[3];     // 换算后的加速度 (m/s²)
-    float   gyro_dps[3];    // 换算后的角速度 (°/s)
-    float   temperature;    // 温度 (°C)
-    uint32_t timestamp;      // 时间戳
-} imu_data_t;
-
-// IMU 设备操作接口（抽象基类）
-typedef struct imu_dev_ops_s {
-    int (*init)(void* dev);
-    int (*read)(void* dev, imu_data_t* data);
-    int (*self_test)(void* dev);
-    int (*calibrate)(void* dev, int type);  // type: 0=零点 1=6面
-} imu_dev_ops_t;
-
-// IMU 设备句柄（抽象）
-typedef struct {
-    const char* name;              // 设备名 "mpu6500" / "icm20689"
-    const imu_dev_ops_t* ops;      // 操作函数指针
-    void* drv_instance;            // 底层驱动实例
-    imu_data_t data;               // 最新数据缓存
-} imu_dev_t;
-
-// 宏：统一调用接口
-#define imu_init(dev)            ((dev)->ops->init((dev)->drv_instance))
-#define imu_read(dev, data)     ((dev)->ops->read((dev)->drv_instance, data))
-#define imu_self_test(dev)      ((dev)->ops->self_test((dev)->drv_instance))
-#define imu_calibrate(dev, t)   ((dev)->ops->calibrate((dev)->drv_instance, t))
-
-// 板级 IMU 设备声明（定义在 bsp_board.c 中）
-extern imu_dev_t imu_dev1;   // 主 IMU
-extern imu_dev_t imu_dev2;   // 备份 IMU
-
-#endif
-```
-
-### 5.3 APP 与 Middleware 交互示例
-
-```c
-// APP 层: app_imu.c
-#include "imu_dev.h"
-#include "app_imu.h"
-
-static imu_dev_t* imu_dev = &imu_dev1;   // 通过外部声明获取设备
-
-void app_imu_init(void)
-{
-    imu_self_test(imu_dev);
-    imu_calibrate(imu_dev, 0);  // 零点校准
-}
-
-void app_imu_update(void)
-{
-    imu_data_t data;
-    if (imu_read(imu_dev, &data) == 0) {
-        // 姿态解算...
-    }
-}
-```
+> 设计取舍：把高频确定性任务（IMU 250Hz）独立成高优先级线程并用绝对节拍 `mw_os_delay_until_ms()`；把不确定耗时的串口输出降到最低优先级，避免日志阻塞拖累姿态解算（曾导致成簇空读）。
 
 ---
 
-## 六、移植工作流
+## 六、命名规范
 
-当需要将框架移植到新芯片时，只需操作 BSP 层：
-
-```
-Step 1: 创建新芯片 BSP 目录
-  BSP/
-  └── bsp_stm32f7/          # 或 bsp_gd32/ / bsp_esp32/
-      ├── bsp_board.c/h
-      ├── bsp_gpio.c/h
-      ├── bsp_spi.c/h
-      ├── bsp_i2c.c/h
-      ├── bsp_uart.c/h
-      ├── bsp_timer.c/h
-      ├── bsp_adc.c/h
-      ├── bsp_dma.c/h
-      └── bsp_int.c/h
-
-Step 2: 实现 BSP 接口（参考已有模板）
-  - 按 bsp_xxx.h 中的接口声明一一实现
-  - 引脚定义集中在 bsp_board_conf.h
-
-Step 3: 修改构建配置
-  - CMakeLists.txt: 添加新芯片 BSP 源文件
-  - framework.ioc: 在 CubeMX 中重新生成 Core/
-
-Step 4: 板级配置（仅此处涉及具体硬件）
-  - BSP/board/bsp_board_conf.h: 引脚映射表
-  - BSP/board/bsp_board.c: 系统时钟/外设初始化
-
-Step 5: 验证 Middleware 兼容性
-  - 确保 BSP 层接口通过编译即可
-  - APP 层无需任何改动
-```
+| 层级 | 前缀 | 示例 |
+|------|------|------|
+| BSP 层 | `bsp_` | `bsp_gpio_init()`, `bsp_spi_transmit_receive()` |
+| Middleware 接口 | `mw_` | `mw_get_imu()`, `mw_pwm_set_duty()`, `mw_attitude_update_raw()` |
+| Middleware 设备/型号 | 型号名 | `icm42688_create()`, `button_tick()`, `mahony_update_6()` |
+| Middleware 参数 | `mw_param_` | `mw_param_register()`, `mw_param_save_all()` |
+| Middleware OS 封装 | `mw_os_` | `mw_os_task_create()`, `mw_os_delay_until_ms()` |
+| 日志 | `MW_LOG_*` / `mw_log_` | `MW_LOG_I("IMU", ...)` |
+| APP 层 | `app_` | `app_imu_init()`, `app_key_update()` |
+| 返回码 | `_t` 后缀 | `bsp_ret_t`, `app_ret_t`, `mw_param_ret_t` |
+| 宏定义 | 全大写下划线 | `BSP_OK`, `APP_IMU_PERIOD_MS` |
 
 ---
 
-## 七、命名规范
-
-| 层级 | 前缀规则 | 示例 |
-|------|---------|------|
-| BSP 层 | `bsp_` | `bsp_gpio_init()`, `bsp_spi_transfer()` |
-| Middleware 设备 | `设备名_` 或 `设备型号_` | `mpu6xxx_read_gyro()`, `bmp280_read_pressure()` |
-| Middleware 工具 | 无前缀（文件名区分） | `ringbuffer.c`, `filter.c` |
-| Middleware 协议 | `msp_`, `mavlink_` | `msp_process()`, `mavlink_send()` |
-| APP 层 | `app_` | `app_pid_update()`, `app_imu_init()` |
-| OS 封装 | `os_` | `os_mutex_create()`, `os_queue_send()` |
-| 类型定义 | 小写下划线 `_t` 后缀 | `bsp_ret_t`, `imu_data_t` |
-| 宏定义 | 全大写下划线 | `BSP_OK`, `IMU_MAX_SAMPLE_RATE` |
-| 引脚宏 | `BSP_IO_` 前缀 | `BSP_IO_LED_STATUS`, `BSP_IO_MPU_CS` |
-
----
-
-## 八、编译构建（CMake）
-
-```cmake
-# CMakeLists.txt 结构
-add_subdirectory(Core)              # STM32 HAL 库
-add_subdirectory(OS/FreeRTOS)      # FreeRTOS
-
-# 1. BSP 层
-add_library(bsp STATIC)
-target_sources(bsp PRIVATE
-    BSP/bsp_gpio.c
-    BSP/bsp_spi.c
-    BSP/bsp_i2c.c
-    BSP/bsp_uart.c
-    BSP/bsp_timer.c
-    BSP/bsp_adc.c
-    BSP/bsp_dma.c
-    BSP/bsp_int.c
-    BSP/bsp_board.c
-)
-target_include_directories(bsp PUBLIC BSP/)
-
-# 2. Middleware 层
-add_library(middleware STATIC)
-target_sources(middleware PRIVATE
-    Middleware/device/imu/mpu6xxx.c
-    Middleware/device/baro/bmp280.c
-    Middleware/device/led/led.c
-    Middleware/device/button/button.c
-    Middleware/protocol/msp/msp.c
-    Middleware/utils/ringbuffer.c
-    Middleware/utils/filter.c
-    Middleware/utils/math_aux.c
-    Middleware/os/os_mutex.c
-)
-target_include_directories(middleware PUBLIC Middleware/)
-target_link_libraries(middleware PUBLIC bsp)
-
-# 3. APP 层
-add_library(app STATIC)
-target_sources(app PRIVATE
-    APP/flight_control/app_pid.c
-    APP/flight_control/app_imu.c
-    APP/flight_control/app_mixer.c
-    APP/flight_control/app_attitude.c
-    APP/flight_control/app_failsafe.c
-    APP/commander/app_rc.c
-    APP/commander/app_mode.c
-    APP/navigation/app_pos_ctrl.c
-    APP/telemetry/app_telemetry.c
-)
-target_include_directories(app PUBLIC APP/)
-target_link_libraries(app PUBLIC middleware)
-
-# 4. 固件
-add_executable(${PROJECT_NAME}.elf
-    Core/Src/main.c
-    Core/Src/stm32f4xx_it.c
-    Core/Src/stm32f4xx_hal_msp.c
-    OS/os_tasks.c
-    BSP/board/bsp_board.c
-)
-target_link_libraries(${PROJECT_NAME}.elf PUBLIC app middleware bsp)
-```
-
----
-
-## 九、参考框架对比总结
+## 七、与参考框架对比
 
 | 特性 | Betaflight | ArduPilot | 本框架 |
 |------|-----------|-----------|--------|
-| 分层架构 | 驱动层 + 飞控核心（扁平） | AP_HAL + 库 + 机型目录（深度分层） | BSP + Middleware + APP（清晰三层） |
-| 硬件抽象 | CMSIS-HAL，平台代码混合 | AP_HAL 多后端，完全解耦 | BSP 层统一封装，中间层设备抽象 |
-| 应用组织 | 单一固件 + 编译开关 | 机型独立目录 | APP 目录完全平台无关 |
-| 调度模型 | 单线程 + 中断驱动 | 多线程（ChibiOS） | FreeRTOS 多任务 + BSP 中断 |
-| 通信协议 | MSP | MAVLink | MSP（可扩展 MAVLink） |
-| 传感器抽象 | drivers/ 驱动 + sensors/ 总线 | AP_* 类层次 | device/ 统一接口 + BSP 底层 |
-| 参数系统 | CLI 静态结构 | AP_Param 动态系统 | 配置结构体 + Flash 持久化 |
-| 扩展性 | 驱动插件化 | 120+ 库模块 | 模块化 Middleware + APP |
-| 复杂度 | 中等 | 高 | 低-中等（聚焦核心，适度分层） |
+| 分层架构 | 驱动 + 飞控核心（扁平） | AP_HAL + 库 + 机型（深度分层） | BSP + Middleware + APP（三层 + 平台子层） |
+| 硬件抽象 | CMSIS-HAL 混合 | AP_HAL 多后端 | BSP 句柄式封装 + `platform/` 子层 |
+| 传感器抽象 | drivers/ + sensors/ | AP_* 类层次 | `imu_dev` 虚函数表 + 三态读取 |
+| 调度模型 | 单线程 + 中断 | 多线程（ChibiOS） | FreeRTOS 多线程（IMU 独立高优先级） |
+| 参数系统 | CLI 静态结构 | AP_Param 动态系统 | group 注册 + 双扇区乒乓 + CRC |
+| 校准/姿态算法 | 自研 | 自研 | **直接移植/参考 ArduPilot 实现** |
+| 复杂度 | 中 | 高 | 低-中（聚焦 IMU 链路，适度分层） |
 
-**本框架定位**：介于 Betaflight（扁平紧凑）和 ArduPilot（过度工程化）之间。追求**足够的分层抽象**实现移植性，同时**避免过度分层**带来的复杂度。参考了 Betaflight 的实用主义、ArduPilot 的 HAL 抽象思想、INAV 的中间层设计。
+**定位**：介于 Betaflight（紧凑）与 ArduPilot（完备）之间，当前以「打通 IMU → 校准 → 姿态 → 参数持久化」全链路为里程碑，算法直接借鉴 ArduPilot。
 
 ---
 
-## 十、下一步
+## 八、未来路线图（尚未实现）
 
-- [ ] 根据此文档创建 BSP 层代码框架
-- [ ] 实现 `bsp_board.c` 板级初始化入口
-- [ ] 实现 `bsp_gpio` / `bsp_uart` / `bsp_spi` 三个核心 BSP 模块
-- [ ] 验证 Middleware 层在 STM32F405 上的编译通过
-- [ ] 编写 `porting_guide.md` 移植指南
+以下模块在早期设计中规划，**当前代码尚未实现**，按优先级列为路线图：
+
+| 方向 | 规划模块 | 说明 |
+|------|---------|------|
+| 传感器扩展 | `device/baro`（BMP280/MS5611）、`device/mag`（QMC5883L）、`device/gps`（NMEA/UBX） | 复用 `imu_dev` 同样的 `*_dev.h` 抽象模式 |
+| 飞控核心 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`（混控）、`app_failsafe` | 基于已有姿态输出搭建控制链路 |
+| 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | — |
+| 通信协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi` |
+| 工具扩展 | `utils/filter`（低通/卡尔曼）、`utils/ringbuffer` | — |
+| OS 封装扩展 | `os_sem` / `os_mutex` / `os_queue` / `os_timer` | 当前仅实现 `os_task`（任务 + 延时） |
+| BSP 扩展 | `bsp_can`、独立 `bsp_timer`/`bsp_dma`/`bsp_int` 模块 | 当前 DMA/中断在各驱动内部处理 |
+
+> 路线图模块在文档中以表格形式标注，源码尚不存在。新增模块时请同步更新本节与对应层的 `requirements.md`。

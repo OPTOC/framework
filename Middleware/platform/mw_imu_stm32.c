@@ -1,7 +1,7 @@
 /**
  * @file mw_imu_stm32.c
  * @brief Middleware 层 IMU 设备 STM32 平台实现
- * @details 实例化 MPU6xxx 驱动并实现 mw_get_imu / mw_imu_read 等 APP 接口。
+ * @details 实例化 ICM-42688 驱动并实现 mw_get_imu / mw_imu_read 等 APP 接口。
  *          平台相关代码仅限此文件。
  */
 #include "mw_imu_stm32.h"

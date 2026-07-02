@@ -1,51 +1,73 @@
-# APP 层需求规范
+# APP 层规范（现状）
 
 ## 一、职责
 
-APP 层是**完全平台无关**的业务逻辑层。只依赖 Middleware 接口，不直接调用任何 BSP/OS API。
+APP 层是**完全平台无关**的业务逻辑层。只依赖 Middleware 接口（`mw.h` 及设备/参数/校准头），不直接调用任何 BSP/HAL/RTOS API。
 
-## 二、目录结构
+## 二、目录结构（已实现）
 
 ```
 APP/
-├── app.h                    # 全局头文件（版本/宏/公共类型）
+├── app.h                       # 版本 / 返回码 app_ret_t / 时间戳类型
 │
-├── flight_control/          # 飞行控制核心
-│   ├── app_pid.c/h          # 通用 PID 控制器
-│   ├── app_imu.c/h          # 姿态解算（四元数/互补滤波）
-│   ├── app_mixer.c/h        # 电机混控（四旋翼/多旋翼）
-│   ├── app_attitude.c/h     # 角速率环 + 角度环控制
-│   └── app_failsafe.c/h     # 失控保护（丢控检测/返航降落）
+├── app_imu.c/h                 # 250Hz IMU 姿态解算线程（启用）
+├── app_imu_cal.c/h             # IMU 校准状态机：陀螺 + 加速度六面（启用）
+├── app_imu_param.c/h           # IMU 校准参数 group（18 floats，启用）
 │
-├── commander/               # 命令解析层
-│   ├── app_rc.c/h           # 遥控通道解析（通道映射/中值处理）
-│   ├── app_mode.c/h         # 飞行模式状态机
-│   └── app_arm.c/h          # 解锁/加锁逻辑
+├── app_key.c/h                 # 按键应用：事件 → 触发 IMU 校准（启用）
 │
-├── navigation/             # 导航系统
-│   ├── app_pos_ctrl.c/h    # 位置环 PID 控制
-│   └── app_gps_rescue.c/h  # GPS 返航
+├── app_param.c/h               # 参数集中注册 + load_all/save_all 包装（启用）
+├── app_pid_param.c/h           # PID 增益参数 group（示例，启用）
+├── app_param_test.c/h          # 参数测试/演示（默认关闭）
 │
-├── estimator/               # 状态估计
-│   └── app_state_est.c/h   # EKF 状态融合（IMU+GPS+气压计）
+├── app_led.c/h                 # LED 心跳演示 1Hz（启用）
+├── app_uart.c/h                # UART 发送演示（默认关闭）
+├── app_pwm.c/h                 # PWM 扫描演示（默认关闭）
+├── app_adc.c/h                 # ADC 采样演示（默认关闭）
 │
-└── telemetry/              # 遥测与日志
-    ├── app_telemetry.c/h   # 遥测数据打包（MSP）
-    └── app_blackbox.c/h    # 黑盒 Flash 记录
+└── app_integration_example.c/h # 按键 + IMU 集成参考示例
 ```
 
-## 三、禁止事项
+> 各应用功能、上下文结构与启用状态详见 [`applications.md`](applications.md)。
 
-- **不得**直接包含 `<stm32f4xx.h>` 或任何芯片头文件
-- **不得**直接调用 `HAL_GPIO_WritePin()` / `HAL_SPI_Transmit()` 等 BSP 函数
-- **不得**直接调用 `xTaskCreate()` / `osMutexCreate()` 等 OS 函数
-- **不得**使用动态内存分配
-- 所有硬件操作必须通过 Middleware 接口
+## 三、统一应用模式
 
-## 四、APP 数据流
+```c
+void app_xxx_init(app_xxx_t *ctx, ...);   /* 初始化（取设备句柄、注册参数、置初值） */
+void app_xxx_update(app_xxx_t *ctx);      /* 周期推进（在线程主循环按节拍调用） */
+```
+
+- 上下文 `app_xxx_t` 由调用方（`freertos.c`）静态持有，不使用动态内存。
+- 高频确定性任务（IMU）独立成线程并用 `mw_os_delay_until_ms()` 绝对节拍；其余演示应用挂在 `defaultTask` 10ms tick。
+
+## 四、禁止事项
+
+- **不得** include `<stm32f4xx.h>` / `bsp_*.h` 等芯片或 BSP 头。
+- **不得**直接调用 `HAL_*` / `xTaskCreate` / `osMutexCreate` 等。
+- **不得**使用动态内存分配。
+- 所有硬件操作通过 Middleware 接口（`mw_*`）完成。
+
+## 五、当前数据流（已实现链路）
 
 ```
-传感器 Middleware → APP 估计器 → APP 姿态控制 → APP 混控 → ESC Middleware
-      ↑                      ↑              ↑           ↑
-   app_state_est         app_attitude    app_pid    app_mixer
+ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
+                                │ 应用校准参数(app_imu_param)
+                                │ 按 BSP_IMU_ROTATION 旋转到机体系
+                                ▼
+                         mw_attitude_update() ──▶ Roll/Pitch/Yaw
+按键 ──button_tick()──▶ app_key ──事件──▶ app_imu_cal(状态机)
+                                                │ 六面校准完成
+                                                ▼
+                                   mw_param_save_all() ──▶ Flash
 ```
+
+## 六、路线图（尚未实现）
+
+| 方向 | 模块 |
+|------|------|
+| 飞行控制 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`、`app_failsafe` |
+| 指令 | `app_rc`、`app_mode`、`app_arm` |
+| 导航/估计 | `app_pos_ctrl`、`app_gps_rescue`、`app_state_est` |
+| 遥测 | `app_telemetry`、`app_blackbox` |
+
+当前里程碑：打通「IMU → 校准 → 姿态 → 参数持久化」全链路，为上述控制/导航模块提供姿态与参数基础。

@@ -3,8 +3,8 @@
  * @brief APP 层按键应用 - 单按键封装实现
  * @details
  *  - 按键事件回调：
- *    * 短按：作为 IMU 六面校准的位置确认（"已放好，采样"）
- *    * 长按 3 秒：触发 IMU 校准流程（先 gyro 静置，再 accel 六面）
+ *    * 单击：作为 IMU 六面校准的位置确认（"已放好，采样"）
+ *    * 按住 3 秒：触发 IMU 校准流程（先 gyro 静置，再 accel 六面）
  *  - cal 只提供初始化 + 调用接口；app_key 负责按键状态机和事件分发。
  */
 #include "app_key.h"
@@ -17,37 +17,38 @@
 /* ============================================================
  * 内部：默认事件回调
  *   - 把按键事件转发到 IMU 校准管理器
- *   - 短按：通知 IMU 一次按键释放（短按/单击 = 确认当前面）
- *   - 长按 3 秒：app_imu_cal_update 在内部检测后会自动启动校准
+ *   - 单击：确认 IMU 六面校准的当前姿态
+ *   - 按住 3 秒：在本回调内根据按下/释放时间直接启动校准
  * ============================================================ */
 
 static void app_key_default_cb(button_event_t evt, void *user_arg)
 {
     (void)user_arg;
     uint32_t now = mw_time_get_ms();
+    static bool press_active = false;
+    static uint32_t press_down_ms = 0;
 
     /* 取 IMU 上下文（按键任务和 IMU 任务分属不同线程，
-     * 此处只设置标志位，实际触发在校准状态机轮询时进行） */
+     * 此处只发业务命令，不让校准状态机读取按键状态） */
     app_imu_t *imu = app_imu_get_context();
 
     switch (evt) {
     case BTN_EVT_PRESS_DOWN:
         MW_LOG_I(TAG, "PRESS_DOWN");
-        if (imu != NULL) {
-            app_imu_on_button_down(imu, now);
-        }
+        press_active = true;
+        press_down_ms = now;
         break;
 
     case BTN_EVT_PRESS_UP:
         MW_LOG_I(TAG, "PRESS_UP");
-        if (imu != NULL) {
-            app_imu_on_button_up(imu, now);
-        }
         break;
 
     case BTN_EVT_SINGLE_CLICK:
         MW_LOG_I(TAG, "SINGLE_CLICK (confirm accel face)");
-        /* 短按 = 确认当前面（在 accel 校准中由 cal 状态机处理） */
+        if (imu != NULL) {
+            app_imu_on_button_up(imu, now);
+        }
+        press_active = false;
         break;
 
     case BTN_EVT_DOUBLE_CLICK:
@@ -55,8 +56,14 @@ static void app_key_default_cb(button_event_t evt, void *user_arg)
         break;
 
     case BTN_EVT_LONG_PRESS_START:
-        MW_LOG_I(TAG, "LONG_PRESS_START (calibration trigger)");
-        /* 长按 3 秒后，app_imu_cal_update 会自动启动校准 */
+        MW_LOG_I(TAG, "LONG_PRESS_START");
+        if (imu != NULL) {
+            uint32_t duration = press_active ? (now - press_down_ms) : 0;
+            if (duration >= IMU_CAL_LONG_PRESS_MS) {
+                app_imu_start_calibration(imu, now);
+            }
+        }
+        press_active = false;
         break;
 
     default:
