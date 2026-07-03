@@ -1,0 +1,12 @@
+[submodule "Middlewares/Third_Party/MAVLink/c_library_v2"]
+	path = Middlewares/Third_Party/MAVLink/c_library_v2
+	url = https://github.com/mavlink/c_library_v2.git
+[submodule "reference/ardupilot"]
+	path = reference/ardupilot
+	url = https://github.com/ArduPilot/ardupilot.git
+[submodule "reference/betaflight"]
+	path = reference/betaflight
+	url = https://github.com/betaflight/betaflight.git
+[submodule "reference/inav"]
+	path = reference/inav
+	url = https://github.com/iNavFlight/inav.git

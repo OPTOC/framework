@@ -65,6 +65,7 @@ Middleware/device/imu/attitude.c \
 Middleware/device/button/button.c \
 Middleware/device/serial/serial_manager.c \
 Middleware/device/rc/elrs_receiver.c \
+Middleware/device/mavlink/mavlink_receiver.c \
 Middleware/storage/param.c \
 Middleware/utils/mahony.c \
 Middleware/utils/debug.c \
@@ -82,6 +83,7 @@ APP/app_adc.c \
 APP/app_imu.c \
 APP/app_key.c \
 APP/app_crsf_monitor.c \
+APP/app_mavlink_monitor.c \
 APP/app_imu_param.c \
 APP/app_imu_cal.c \
 APP/app_pid_param.c \
@@ -202,6 +204,8 @@ C_INCLUDES =  \
 -IMiddleware/device/button \
 -IMiddleware/device/serial \
 -IMiddleware/device/rc \
+-IMiddleware/device/mavlink \
+-IMiddlewares/Third_Party/MAVLink/c_library_v2 \
 -IMiddleware/storage \
 -IMiddleware/utils \
 -IMiddleware/utils/math \
@@ -223,7 +227,7 @@ C_INCLUDES =  \
 # compile gcc flags
 ASFLAGS = $(MCU) $(AS_DEFS) $(AS_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections
 
-CFLAGS += $(MCU) $(C_DEFS) $(C_INCLUDES) $(OPT) -Wall -fdata-sections -ffunction-sections
+CFLAGS += $(MCU) $(C_DEFS) $(C_INCLUDES) $(OPT) -Wall -Wno-address-of-packed-member -fdata-sections -ffunction-sections
 
 ifeq ($(DEBUG), 1)
 CFLAGS += -g -gdwarf-2

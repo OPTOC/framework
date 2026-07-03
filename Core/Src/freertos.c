@@ -31,7 +31,7 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
-#include "app_crsf_monitor.h"
+#include "app_mavlink_monitor.h"
 #include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
 /* app_param_test 暂不使用（IMU 校准已接管按键事件）：
  *   - 短按 -> IMU accel 校准 "确认面"
@@ -62,7 +62,7 @@ static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
 static app_key_t key_ctrl;
-static app_crsf_monitor_t crsf_monitor;
+static app_mavlink_monitor_t mavlink_monitor;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
 
 /* USER CODE END Variables */
@@ -182,8 +182,8 @@ void StartDefaultTask(void *argument)
    *   - 长按 3 秒 -> 启动 IMU 完整校准（先 gyro 静置，再 accel 六面）*/
   app_key_init(&key_ctrl);
 
-  /* 初始化 CRSF/ELRS 接收验证应用：默认读取 UART6(Serial2, CRSF, 420000)。 */
-  app_crsf_monitor_init(&crsf_monitor);
+  /* 初始化 MAVLink 接收验证应用：默认读取 UART6(Serial2, MAVLink, 460800)。 */
+  app_mavlink_monitor_init(&mavlink_monitor);
 
   /* app_param_test 已关闭（IMU 校准接管按键事件）*/
   /* app_param_test_print_all(); */
@@ -211,8 +211,8 @@ void StartDefaultTask(void *argument)
     /* 推进按键状态机（10ms tick） */
     app_key_update(&key_ctrl);
 
-    /* 轮询 CRSF 字节流并 1Hz 打印解析结果。 */
-    app_crsf_monitor_update(&crsf_monitor);
+    /* 轮询 MAVLink 字节流并 1Hz 打印解析结果。 */
+    app_mavlink_monitor_update(&mavlink_monitor);
 
     osDelay(10);  /* 10ms 周期 */
   }
