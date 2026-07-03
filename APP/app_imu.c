@@ -27,6 +27,84 @@ static mw_imu_dev_t app_imu_get_device(void)
     return mw_get_imu();
 }
 
+static void app_imu_eskf_start_if_ready(app_imu_t *app)
+{
+    float q0;
+    float q1;
+    float q2;
+    float q3;
+
+    if (app == NULL || app->eskf_active || !mw_attitude_is_initialized()) {
+        return;
+    }
+
+    /* ESKF 的初始姿态直接采用当前 Mahony 姿态，避免纯积分从单位四元数硬启动。 */
+    mw_attitude_get_quat(&q0, &q1, &q2, &q3);
+    eskf_set_quat(&app->eskf, q0, q1, q2, q3);
+    app->eskf_active = true;
+}
+
+static void app_imu_eskf_predict(app_imu_t *app,
+                                 const vector3f_t *gyro_dps,
+                                 const vector3f_t *accel_g,
+                                 float dt_s)
+{
+    if (app == NULL || gyro_dps == NULL || accel_g == NULL) {
+        return;
+    }
+
+    app_imu_eskf_start_if_ready(app);
+    if (!app->eskf_active) {
+        return;
+    }
+
+    eskf_imu_sample_t sample;
+    sample.gyro_rad_s.x = gyro_dps->x * MW_DEG2RAD;
+    sample.gyro_rad_s.y = gyro_dps->y * MW_DEG2RAD;
+    sample.gyro_rad_s.z = gyro_dps->z * MW_DEG2RAD;
+    sample.accel_g = *accel_g;
+    sample.dt_s = dt_s;
+    eskf_predict(&app->eskf, &sample);
+}
+
+static void app_imu_eskf_print(const app_imu_t *app)
+{
+    eskf_nominal_state_t state;
+    float roll_d = 0.0f;
+    float pitch_d = 0.0f;
+    float yaw_d = 0.0f;
+
+    if (app == NULL || !app->eskf_active) {
+        return;
+    }
+
+    eskf_get_state(&app->eskf, &state);
+    eskf_get_euler_deg(&app->eskf, &roll_d, &pitch_d, &yaw_d);
+
+    MW_LOG_I("ESKF",
+             "nom p=(%.2f,%.2f,%.2f)m v=(%.2f,%.2f,%.2f)m/s"
+             " rpy=(%.1f,%.1f,%.1f)deg ba=(%.3f,%.3f,%.3f)"
+             " bg=(%.2f,%.2f,%.2f)dps",
+             state.pos_ned_m.x, state.pos_ned_m.y, state.pos_ned_m.z,
+             state.vel_ned_mps.x, state.vel_ned_mps.y, state.vel_ned_mps.z,
+             roll_d, pitch_d, yaw_d,
+             state.accel_bias_mps2.x, state.accel_bias_mps2.y, state.accel_bias_mps2.z,
+             state.gyro_bias_rad_s.x * MW_RAD2DEG,
+             state.gyro_bias_rad_s.y * MW_RAD2DEG,
+             state.gyro_bias_rad_s.z * MW_RAD2DEG);
+}
+
+static void app_imu_eskf_pause(app_imu_t *app)
+{
+    if (app == NULL || !app->eskf_active) {
+        return;
+    }
+
+    /* 校准会改变后续 IMU 数据的零偏/比例尺，退出校准后需要重新对齐名义状态。 */
+    eskf_reset(&app->eskf);
+    app->eskf_active = false;
+}
+
 /* ============================================================
  * 公共 API
  * ============================================================ */
@@ -44,6 +122,8 @@ void app_imu_init(app_imu_t *app)
     app->read_ok = 0;
     app->read_nodata = 0;
     app->read_err = 0;
+    eskf_init(&app->eskf, NULL);
+    app->eskf_active = false;
 
 #if APP_IMU_CAL_ENABLED
     /* 初始化校准管理器 */
@@ -63,7 +143,7 @@ void app_imu_init(app_imu_t *app)
 void app_imu_update(app_imu_t *app)
 {
     /* 旧接口保留：线程接管后这里不再做事
-     * 监控打印已由线程内 10Hz 节流完成
+     * 监控打印已由线程内 1Hz 节流完成
      */
     (void)app;
 }
@@ -229,7 +309,12 @@ void app_imu_thread_entry(void *arg)
                                    gyro_cal.z * MW_DEG2RAD,
                                    accel_cal.x, accel_cal.y, accel_cal.z,
                                    dt_s);
+
+                /* ESKF 复用同一份已校准、已旋转 IMU 数据，保持与姿态解算输入一致。 */
+                app_imu_eskf_predict(&s_app, &gyro_cal, &accel_cal, dt_s);
             } else {
+                app_imu_eskf_pause(&s_app);
+
                 /* 在校准模式，不更新姿态解算，只打印校准信息 */
                 if ((now_ms - s_app.last_print_ms) >= 200) { /* 5Hz */
                     const char *msg = app_imu_cal_get_message(&s_app.cal);
@@ -257,7 +342,7 @@ void app_imu_thread_entry(void *arg)
 
         s_app.tick_count++;
 
-        /* 10Hz 监控打印（约每 25 个 tick 一次）
+        /* 1Hz 监控打印
          * 在校准模式时由上面处理打印
          */
 #if APP_IMU_CAL_ENABLED
@@ -290,6 +375,8 @@ void app_imu_thread_entry(void *arg)
                      (unsigned long)s_app.read_ok,
                      (unsigned long)s_app.read_nodata,
                      (unsigned long)s_app.read_err);
+
+            app_imu_eskf_print(&s_app);
             s_app.last_print_ms = now_ms;
         }
 

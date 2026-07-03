@@ -62,6 +62,7 @@ Middleware/platform/mw_imu_stm32.c \
 Middleware/platform/mw_log_port.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
+Middleware/device/imu/eskf.c \
 Middleware/device/button/button.c \
 Middleware/device/serial/serial_manager.c \
 Middleware/device/rc/elrs_receiver.c \

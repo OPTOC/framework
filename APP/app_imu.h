@@ -24,6 +24,7 @@
 #include "app.h"
 #include "mw.h"
 #include "imu_dev.h"      /* 显式依赖：APP 层直接使用 imu_data_t */
+#include "eskf.h"         /* IMU-only ESKF 名义状态传播 */
 #include "app_imu_cal.h"    /* IMU 校准 */
 #include <stdbool.h>
 
@@ -32,7 +33,7 @@
  * ============================================================ */
 
 #define APP_IMU_PERIOD_MS          4     /* 250Hz 姿态解算 */
-#define APP_IMU_PRINT_PERIOD_MS    1000   /* 10Hz 监控打印（线程内自行节流）*/
+#define APP_IMU_PRINT_PERIOD_MS    1000   /* 1Hz 监控打印（线程内自行节流）*/
 #define APP_IMU_CAL_ENABLED       1      /* 启用 IMU 校准 */
 
 /* ICM-42688-P 当前默认配置（与 icm42688.c 默认 cfg 对应）*/
@@ -53,6 +54,10 @@ typedef struct {
     uint32_t       read_nodata;     /* FIFO 本拍无新样本的次数（正常，非错误）*/
     uint32_t       read_err;        /* 真实错误次数（SPI 失败 / FIFO 包头损坏）*/
 
+    /* IMU-only ESKF */
+    eskf_t         eskf;            /* 名义状态 + 15 维误差协方差 */
+    bool           eskf_active;     /* 已用当前姿态完成初始对齐，可以开始预测 */
+
     /* IMU 校准 */
 #if APP_IMU_CAL_ENABLED
     app_imu_cal_t  cal;
@@ -71,7 +76,7 @@ void app_imu_init(app_imu_t *app);
 
 /**
  * @brief 兼容旧版：周期打印（不再推荐使用，保留以减少回归）
- * @details 当前实现为空操作；监控打印已由线程内 10Hz 节流完成
+ * @details 当前实现为空操作；监控打印已由线程内 1Hz 节流完成
  */
 void app_imu_update(app_imu_t *app);
 
@@ -87,7 +92,7 @@ void app_imu_print_once(app_imu_t *app);
  * @par 行为
  *  - 250Hz 绝对节拍（mw_os_delay_until_ms）
  *  - 每次循环：读最新 IMU 帧 -> 应用校准 -> 调 mw_attitude_update
- *  - 每 10 次循环打印一次（10Hz 监控）
+ *  - 每 1 秒打印一次监控信息（1Hz 监控）
  *  - 永不返回
  */
 void app_imu_thread_entry(void *arg);
