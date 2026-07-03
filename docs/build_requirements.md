@@ -34,8 +34,9 @@ Core/Src/*           # main, freertos, 中断, HAL MSP, system
 BSP/*.c              # 通用驱动 + board/ 板级实例
 Middleware/platform/*.c   # mw_*_stm32 平台实现 + mw_log_port
 Middleware/device/*.c     # icm42688, attitude, button
+Middleware/algorithm/*.c  # algorithm/eskf 状态估计算法库
 Middleware/storage/*.c    # param
-Middleware/utils/*.c      # mahony, debug, crc, accel/gyro 校准, math/vector3, rotation
+Middleware/utils/*.c      # mahony, debug, crc, accel/gyro 校准, math/vector3, rotation, quat, matrix3
 Middleware/os/*.c         # os_task
 APP/*.c              # app_led/uart/pwm/adc/imu/key + 各参数模块
 USB_DEVICE/*, Drivers/STM32F4xx_HAL_Driver/Src/*, Middlewares/Third_Party/FreeRTOS/*
@@ -48,8 +49,8 @@ USB_DEVICE/*, Drivers/STM32F4xx_HAL_Driver/Src/*, Middlewares/Third_Party/FreeRT
 ```
 Core/Inc · BSP · BSP/board
 Middleware · Middleware/platform · Middleware/device · Middleware/device/imu
-Middleware/device/button · Middleware/storage · Middleware/utils · Middleware/utils/math
-Middleware/os · APP
+Middleware/device/button · Middleware/algorithm · Middleware/algorithm/eskf
+Middleware/storage · Middleware/utils · Middleware/utils/math · Middleware/os · APP
 USB_DEVICE/* · Drivers/* · Middlewares/Third_Party/FreeRTOS/*
 ```
 

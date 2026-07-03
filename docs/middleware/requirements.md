@@ -22,6 +22,8 @@ Middleware/
 ├── device/
 │   ├── imu/                   # imu_dev.h 抽象 + icm42688 驱动 + attitude 姿态服务
 │   └── button/                # 按键状态机
+├── algorithm/                 # 中间层软件算法库，不归属于具体设备驱动
+│   └── eskf/                  # ESKF 状态估计，当前仅接入 IMU 预测与重力观测
 ├── storage/
 │   └── param.c/h              # Flash 参数缓存（双扇区乒乓 + CRC32）
 ├── utils/                     # 纯算法，不依赖 BSP/OS
@@ -30,7 +32,7 @@ Middleware/
 │   ├── gyro_calibrator.c/h    # 陀螺仪静置零偏
 │   ├── crc.c/h                # CRC32-IEEE
 │   ├── debug.c/h              # 分级日志框架
-│   └── math/                  # vector3（含 24 种旋转）+ rotation
+│   └── math/                  # vector3/rotation/quat/matrix3/math_utils
 └── os/
     └── os_task.c/h            # mw_os_* 任务创建 + 相对/绝对周期延时
 ```
@@ -40,13 +42,15 @@ Middleware/
 1. **接口与实现分离**：`mw.h` 平台无关；具体实现在 `platform/mw_*_stm32.c`，换芯片替换此目录。
 2. **设备 getter**：APP 通过 `mw_get_xxx()` 取不透明句柄，不感知底层创建过程。
 3. **统一设备抽象**：同类设备用虚函数表（如 `imu_dev_t` 的 `ops`），便于扩展不同型号。
-4. **utils 零依赖**：`utils/`（算法/数学/CRC/日志格式化）不调用 BSP/OS，可独立单元测试。
-5. **OS 收敛**：FreeRTOS/CMSIS-RTOS v2 细节封装在 `os/mw_os_*`，APP 不直接 include RTOS 头。
-6. **无动态分配**：句柄取自静态池；参数/校准缓冲均为静态。
+4. **algorithm 独立于设备**：`algorithm/` 存放 ESKF 等软件算法库，可依赖 `utils/math`，但不直接调用 BSP/HAL/RTOS，也不绑定具体 IMU 驱动。
+5. **utils 零依赖**：`utils/`（数学/校准/CRC/日志格式化等基础工具）不调用 BSP/OS，可独立单元测试。
+6. **OS 收敛**：FreeRTOS/CMSIS-RTOS v2 细节封装在 `os/mw_os_*`，APP 不直接 include RTOS 头。
+7. **无动态分配**：句柄取自静态池；参数/校准缓冲均为静态。
 
 ## 四、关键机制
 
 - **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
+- **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
 - **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
 - **掉电安全参数**：双扇区乒乓 + CRC32，写一半掉电旧数据完好。见 [`param_storage.md`](param_storage.md)。
 
@@ -55,6 +59,7 @@ Middleware/
 - [`platform_layer.md`](platform_layer.md) — 平台适配层细节
 - [`imu_attitude.md`](imu_attitude.md) — IMU 驱动 + 姿态解算
 - [`imu_calibration.md`](imu_calibration.md) — 校准算法与流程
+- [`eskf.md`](eskf.md) — 中间层 ESKF 算法库
 - [`logging.md`](logging.md) — 日志系统
 - [`param_storage.md`](param_storage.md) — 参数存储
 
@@ -64,5 +69,5 @@ Middleware/
 |------|------|
 | 传感器 | `device/baro`(BMP280/MS5611)、`device/mag`(QMC5883L)、`device/gps`(NMEA/UBX) |
 | 协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can` |
-| 工具 | `utils/filter`(低通/卡尔曼)、`utils/ringbuffer` |
+| 工具/算法 | `utils/filter`(低通)、`utils/ringbuffer`、更多 `algorithm/*` 观测更新模块 |
 | OS 封装 | `os_sem` / `os_mutex` / `os_queue` / `os_timer`（当前仅 `os_task`） |

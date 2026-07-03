@@ -24,7 +24,7 @@
 #include "app.h"
 #include "mw.h"
 #include "imu_dev.h"      /* 显式依赖：APP 层直接使用 imu_data_t */
-#include "eskf.h"         /* IMU-only ESKF 名义状态传播 */
+#include "eskf.h"         /* 中间层 ESKF 算法，当前仅接入 IMU 数据 */
 #include "app_imu_cal.h"    /* IMU 校准 */
 #include <stdbool.h>
 
@@ -54,7 +54,7 @@ typedef struct {
     uint32_t       read_nodata;     /* FIFO 本拍无新样本的次数（正常，非错误）*/
     uint32_t       read_err;        /* 真实错误次数（SPI 失败 / FIFO 包头损坏）*/
 
-    /* IMU-only ESKF */
+    /* 中间层 ESKF 算法实例，当前仅由校准/旋转后的 IMU 数据驱动。 */
     eskf_t         eskf;            /* 名义状态 + 15 维误差协方差 */
     bool           eskf_active;     /* 已用当前姿态完成初始对齐，可以开始预测 */
 

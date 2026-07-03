@@ -62,7 +62,11 @@ Middleware/platform/mw_imu_stm32.c \
 Middleware/platform/mw_log_port.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
-Middleware/device/imu/eskf.c \
+Middleware/algorithm/eskf/eskf.c \
+Middleware/algorithm/eskf/eskf_data.c \
+Middleware/algorithm/eskf/eskf_predict.c \
+Middleware/algorithm/eskf/eskf_update.c \
+Middleware/algorithm/eskf/eskf_kalman.c \
 Middleware/device/button/button.c \
 Middleware/device/serial/serial_manager.c \
 Middleware/device/rc/elrs_receiver.c \
@@ -75,6 +79,9 @@ Middleware/utils/accel_calibrator.c \
 Middleware/utils/gyro_calibrator.c \
 Middleware/utils/math/vector3.c \
 Middleware/utils/math/rotation.c \
+Middleware/utils/math/math_utils.c \
+Middleware/utils/math/matrix3.c \
+Middleware/utils/math/quat.c \
 Middleware/os/os_task.c \
 BSP/bsp_flash.c \
 APP/app_led.c \
@@ -199,6 +206,8 @@ C_INCLUDES =  \
 -IBSP \
 -IBSP/board \
 -IMiddleware \
+-IMiddleware/algorithm \
+-IMiddleware/algorithm/eskf \
 -IMiddleware/platform \
 -IMiddleware/device \
 -IMiddleware/device/imu \

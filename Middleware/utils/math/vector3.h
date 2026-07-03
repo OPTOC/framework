@@ -73,6 +73,15 @@ vector3f_t vec3_cross(const vector3f_t *a, const vector3f_t *b);
 /** @brief a · b（点积） */
 float vec3_dot(const vector3f_t *a, const vector3f_t *b);
 
+/** @brief a + b */
+vector3f_t vec3_add(vector3f_t a, vector3f_t b);
+
+/** @brief a - b */
+vector3f_t vec3_sub(vector3f_t a, vector3f_t b);
+
+/** @brief v * k */
+vector3f_t vec3_scaled(vector3f_t v, float k);
+
 /** @brief ||v||₂（L2 范数） */
 float vec3_norm(const vector3f_t *v);
 

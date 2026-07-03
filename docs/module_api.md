@@ -175,7 +175,26 @@ void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
 bool mw_attitude_is_initialized(void);
 ```
 
-### 2.4 参数存储（`param.h`，经 `mw.h` 间接引入）
+### 2.4 ESKF 状态估计（`eskf.h`）
+
+```c
+typedef struct {
+    vector3f_t gyro_rad_s;   /* 机体系角速度，rad/s */
+    vector3f_t accel_g;      /* 校准/旋转后的机体系加速度，g */
+    float dt_s;              /* 预测步长，s */
+} eskf_imu_sample_t;
+
+void eskf_init(eskf_t *eskf, const eskf_config_t *cfg);
+void eskf_reset(eskf_t *eskf);
+void eskf_set_quat(eskf_t *eskf, float w, float x, float y, float z);
+void eskf_predict(eskf_t *eskf, const eskf_imu_sample_t *sample);
+void eskf_get_state(const eskf_t *eskf, eskf_nominal_state_t *state);
+void eskf_get_euler_deg(const eskf_t *eskf, float *roll, float *pitch, float *yaw);
+```
+
+ESKF 位于 `Middleware/algorithm/eskf/`，当前由 `app_imu` 送入已校准、已旋转的 IMU 数据。详见 [`middleware/eskf.md`](middleware/eskf.md)。
+
+### 2.5 参数存储（`param.h`，经 `mw.h` 间接引入）
 
 ```c
 void           mw_param_init(void);
@@ -190,7 +209,7 @@ uint32_t       mw_param_get_seq(void);
 
 详见 [`middleware/param_storage.md`](middleware/param_storage.md)。
 
-### 2.5 日志（`debug.h`）
+### 2.6 日志（`debug.h`）
 
 ```c
 #define MW_LOG_E(module, ...)   // 错误
@@ -206,7 +225,7 @@ void           mw_log_set_file_info(bool en);
 
 非阻塞后端（`mw_log_port.h`）：`mw_log_port_init()` / `mw_log_port_task()` / `mw_log_port_dropped()`。详见 [`middleware/logging.md`](middleware/logging.md)。
 
-### 2.6 OS 封装（`os_task.h`）
+### 2.7 OS 封装（`os_task.h`）
 
 ```c
 int  mw_os_task_create(const char *name, mw_task_fn fn, void *arg,
@@ -215,7 +234,7 @@ void mw_os_delay_ms(uint32_t ms);                              // 相对延时
 void mw_os_delay_until_ms(uint32_t *last_wake_ms, uint32_t period_ms);  // 绝对周期节拍
 ```
 
-### 2.7 IMU 驱动 / 按键 / 校准 / 数学（设备与工具）
+### 2.8 IMU 驱动 / 按键 / 校准 / 数学（设备与工具）
 
 ```c
 /* IMU 驱动（imu_dev.h / icm42688.h）：通常由 mw_imu_stm32 内部实例化 */
@@ -236,7 +255,7 @@ void gyro_cal_new_sample(gyro_calibrator_t *cal, const vector3f_t *gyro, const v
 bool accel_cal_start(accel_calibrator_t *cal, accel_cal_fit_type_t fit, uint8_t n, float t);
 void accel_cal_new_sample(accel_calibrator_t *cal, const vector3f_t *accel, float dt, uint32_t now_ms);
 
-/* Mahony（mahony.h）/ 向量（vector3.h） */
+/* Mahony（mahony.h）/ 数学工具（vector3.h / quat.h / matrix3.h） */
 void mahony_init(mahony_t *m, float kp, float ki);
 void mahony_update_6(mahony_t *m, float gx,float gy,float gz, float ax,float ay,float az, float dt);
 void vector3_rotate(vector3f_t *v, mw_rotation_t r);

@@ -10,7 +10,7 @@ APP 层是**完全平台无关**的业务逻辑层。只依赖 Middleware 接口
 APP/
 ├── app.h                       # 版本 / 返回码 app_ret_t / 时间戳类型
 │
-├── app_imu.c/h                 # 250Hz IMU 姿态解算线程（启用）
+├── app_imu.c/h                 # 250Hz IMU 姿态解算 + ESKF 输入线程（启用）
 ├── app_imu_cal.c/h             # IMU 校准状态机：陀螺 + 加速度六面（启用）
 ├── app_imu_param.c/h           # IMU 校准参数 group（18 floats，启用）
 │
@@ -54,7 +54,8 @@ ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
                                 │ 应用校准参数(app_imu_param)
                                 │ 按 BSP_IMU_ROTATION 旋转到机体系
                                 ▼
-                         mw_attitude_update() ──▶ Roll/Pitch/Yaw
+                         ├──▶ mw_attitude_update() ──▶ Roll/Pitch/Yaw
+                         └──▶ eskf_predict() ──▶ ESKF 名义状态
 按键 ──button_tick()──▶ app_key ──事件──▶ app_imu_cal(状态机)
                                                 │ 六面校准完成
                                                 ▼
@@ -70,4 +71,4 @@ ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
 | 导航/估计 | `app_pos_ctrl`、`app_gps_rescue`、`app_state_est` |
 | 遥测 | `app_telemetry`、`app_blackbox` |
 
-当前里程碑：打通「IMU → 校准 → 姿态 → 参数持久化」全链路，为上述控制/导航模块提供姿态与参数基础。
+当前里程碑：打通「IMU → 校准 → 姿态/状态估计 → 参数持久化」全链路，为上述控制/导航模块提供姿态、名义状态与参数基础。

@@ -208,6 +208,21 @@ float vec3_dot(const vector3f_t *a, const vector3f_t *b)
     return a->x * b->x + a->y * b->y + a->z * b->z;
 }
 
+vector3f_t vec3_add(vector3f_t a, vector3f_t b)
+{
+    return VEC3F(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+
+vector3f_t vec3_sub(vector3f_t a, vector3f_t b)
+{
+    return VEC3F(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+vector3f_t vec3_scaled(vector3f_t v, float k)
+{
+    return VEC3F(v.x * k, v.y * k, v.z * k);
+}
+
 float vec3_norm(const vector3f_t *v)
 {
     return sqrtf(v->x * v->x + v->y * v->y + v->z * v->z);

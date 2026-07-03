@@ -9,7 +9,7 @@
 
 | 应用 | 文件 | 载体 | 频率 | 状态 |
 |------|------|------|------|------|
-| IMU 姿态解算 | `app_imu` | `imuThread`（独立线程） | 250Hz / 4ms | ✅ 启用 |
+| IMU 姿态/状态估计 | `app_imu` | `imuThread`（独立线程） | 250Hz / 4ms | ✅ 启用 |
 | IMU 校准 | `app_imu_cal` | 随 IMU 线程 | 250Hz | ✅ 启用 |
 | IMU 参数 | `app_imu_param` | — | — | ✅ 启用 |
 | 按键 | `app_key` | `defaultTask` | 10ms | ✅ 启用 |
@@ -24,9 +24,9 @@
 
 ---
 
-## 2. IMU 姿态解算线程（`app_imu`）
+## 2. IMU 姿态/状态估计线程（`app_imu`）
 
-独立高优先级线程，250Hz 绝对节拍读 IMU → 应用校准 → Mahony 解算 → 10Hz 节流打印监控。
+独立高优先级线程，250Hz 绝对节拍读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 → 1Hz 节流打印监控。
 
 ```c
 void app_imu_init(app_imu_t *app);          /* 取 IMU 句柄、初始化校准管理器 */
@@ -57,13 +57,14 @@ for (;;) {
                                gyro_cal.z * MW_DEG2RAD,
                                accel_cal.x, accel_cal.y, accel_cal.z,
                                dt);                                  /* Mahony */
+            eskf_predict(&eskf, &eskf_sample);                        /* ESKF */
         }
     } /* APP_NO_DATA 跳过；APP_ERR 计数 */
     mw_os_delay_until_ms(&last, APP_IMU_PERIOD_MS);
 }
 ```
 
-详见 [`../middleware/imu_attitude.md`](../middleware/imu_attitude.md)、[`../middleware/imu_calibration.md`](../middleware/imu_calibration.md)。
+详见 [`../middleware/imu_attitude.md`](../middleware/imu_attitude.md)、[`../middleware/imu_calibration.md`](../middleware/imu_calibration.md)、[`../middleware/eskf.md`](../middleware/eskf.md)。
 
 ---
 

@@ -1,6 +1,6 @@
 # 移植指南（现状）
 
-换芯片 / 换板时，改动集中在 **BSP 层**（驱动 + 板级配置）与 **Middleware 平台子层**（`platform/mw_*_stm32.c`）。Middleware 抽象接口（`mw.h`）与 APP 层**零改动**。
+换芯片 / 换板时，改动集中在 **BSP 层**（驱动 + 板级配置）与 **Middleware 平台子层**（`platform/mw_*_stm32.c`）。Middleware 抽象接口（`mw.h`）、`algorithm/` 算法库与 APP 层**零改动**。
 
 ---
 
@@ -37,6 +37,9 @@
 /* IMU 安装方向（24 种旋转之一） */
 #define BSP_IMU_ROTATION      ROTATION_YAW_270
 
+/* ESKF 噪声与观测源开关：按传感器数据手册或实测 Allan 方差调整 */
+#define BSP_ESKF_OBS_GRAVITY_ENABLE 1
+
 /* Flash 参数扇区 */
 #define BSP_FLASH_PARAM_SLOT_A_SECTOR  FLASH_SECTOR_10
 #define BSP_FLASH_PARAM_SLOT_B_SECTOR  FLASH_SECTOR_11
@@ -65,7 +68,7 @@
 | 检查项 | 预期 |
 |--------|------|
 | APP 层源码 | 无任何 `#include "bsp_*.h"` / `stm32*.h` / `FreeRTOS.h` / `cmsis_os.h` |
-| Middleware 平台无关部分（device / utils / 公共接口） | 不 include BSP/HAL/RTOS；`utils/` 不依赖 BSP/OS |
+| Middleware 平台无关部分（device / algorithm / utils / 公共接口） | 不 include BSP/HAL/RTOS；`algorithm/` 不绑定具体设备，`utils/` 不依赖 BSP/OS |
 | 平台子层（`platform/`） | 仅此目录 + BSP 与芯片强相关 |
 | 换板（改 `bsp_board_conf.h`） | Middleware/APP 零改动，编译通过 |
 
@@ -75,6 +78,7 @@
 
 - [ ] `bsp_board_conf.h` 引脚/外设/DMA/时钟全部对应新硬件
 - [ ] `BSP_IMU_ROTATION` 与 IMU 实际安装方向一致
+- [ ] `BSP_ESKF_*` 噪声和观测源开关符合当前硬件与传感器配置
 - [ ] 链接脚本 FLASH 长度预留了参数扇区，且与 `BSP_FLASH_PARAM_*` 匹配
 - [ ] `Makefile` 芯片宏/启动文件/源清单更新
 - [ ] `make` 通过；上电后 PA0 心跳翻转、串口有 `MW_LOG_I` 输出

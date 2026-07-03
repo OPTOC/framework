@@ -13,7 +13,7 @@
 | **分层清晰** | 严格遵循 `BSP → Middleware → APP` 的单向依赖；OS 细节由 Middleware 封装 |
 | **中间层抽象** | 中间层用「不透明句柄 + 设备 getter」封装硬件细节，对 APP 提供统一接口 |
 | **参考成熟框架** | 吸收 ArduPilot 的模块化与算法（校准/姿态/参数存储均参考 AP 实现） |
-| **实时性优先** | 250Hz IMU 姿态解算独立高优先级线程；日志非阻塞，永不拖慢采集/控制 |
+| **实时性优先** | 250Hz IMU 姿态/状态估计独立高优先级线程；日志非阻塞，永不拖慢采集/控制 |
 
 ---
 
@@ -22,15 +22,15 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                            APP 层 (应用层，平台无关)                   │
-│  app_imu(250Hz姿态线程) · app_imu_cal(六面校准) · app_key(按键)       │
+│  app_imu(250Hz姿态/状态估计线程) · app_imu_cal(六面校准) · app_key(按键)│
 │  app_param/app_imu_param/app_pid_param(参数) · app_led/uart/pwm/adc   │
 └────────────────────────────┬────────────────────────────────────────┘
                              │ 仅调用 Middleware 接口（mw.h / attitude.h / param.h ...）
 ┌────────────────────────────▼────────────────────────────────────────┐
 │                         Middleware 层 (中间层)                         │
 │  接口声明: mw.h          平台实现: platform/mw_*_stm32.c               │
-│  device/ (icm42688+imu_dev, button) · storage/ (param 双扇区乒乓)     │
-│  utils/  (mahony, accel/gyro 校准, vector3/rotation, crc, debug)      │
+│  device/ (icm42688+imu_dev, button) · algorithm/ (eskf)               │
+│  storage/ (param 双扇区乒乓) · utils/ (mahony, calib, math, crc, debug)│
 │  os/     (mw_os_* 任务/延时封装)                                       │
 └────────────────────────────┬────────────────────────────────────────┘
                              │ 调用 BSP 句柄式接口
@@ -91,6 +91,14 @@ framework/
 │   │   │   └── attitude.c/h          # 姿态解算服务（封装 Mahony + 轴向重映射）
 │   │   └── button/
 │   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按）
+│   ├── algorithm/
+│   │   └── eskf/
+│   │       ├── eskf.c/h              # ESKF 生命周期、配置与名义状态访问
+│   │       ├── eskf_config.h         # 编译期噪声/观测源配置
+│   │       ├── eskf_data.c/h         # IMU 数据预处理，预留双子样/同步扩展点
+│   │       ├── eskf_predict.c        # 名义状态预测 + 协方差预测
+│   │       ├── eskf_update.c/h       # 观测残差、误差注入、状态反馈
+│   │       └── eskf_kalman.c/h       # 固定维度 Kalman 公式
 │   ├── storage/
 │   │   └── param.c/h                 # Flash 参数缓存（双扇区乒乓 + CRC32）
 │   ├── utils/
@@ -101,13 +109,16 @@ framework/
 │   │   ├── debug.c/h                 # 分级日志框架（ERR/WRN/INF/DBG）
 │   │   └── math/
 │   │       ├── vector3.c/h           # 3D 向量 + 24 种坐标轴旋转
-│   │       └── rotation.c/h          # 旋转枚举与名称
+│   │       ├── rotation.c/h          # 旋转枚举与名称
+│   │       ├── quat.c/h              # 四元数归一化/乘法/欧拉角转换
+│   │       ├── matrix3.c/h           # 3x3 矩阵、反对称矩阵、矩阵向量乘法
+│   │       └── math_utils.c/h        # clamp/平方/弧度角度常量等基础数学工具
 │   └── os/
 │       └── os_task.c/h               # mw_os_* 任务创建 + 相对/绝对周期延时
 │
 ├── APP/                              # 【APP 层】平台无关
 │   ├── app.h                         # 版本/返回码 app_ret_t/时间戳类型
-│   ├── app_imu.c/h                   # 250Hz IMU 姿态解算线程
+│   ├── app_imu.c/h                   # 250Hz IMU 姿态解算 + ESKF 输入线程
 │   ├── app_imu_cal.c/h               # IMU 校准状态机（陀螺 + 加速度六面）
 │   ├── app_imu_param.c/h             # IMU 校准参数 group（18 floats）
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
@@ -159,6 +170,7 @@ framework/
 | `platform/mw_*_stm32.c` | `mw.h` 在 STM32 上的实现（调 BSP） | BSP |
 | `device/imu` | ICM-42688 驱动 + `imu_dev` 抽象 + `attitude` 姿态服务 | `mw_spi` / utils |
 | `device/button` | 按键状态机 | `mw_gpio`（句柄由 APP 传入） |
+| `algorithm/eskf` | 中间层状态估计算法库，当前接入校准/旋转后的 IMU 数据做名义状态预测与重力观测更新 | `utils/math` |
 | `storage/param` | Flash 参数缓存（双扇区乒乓 + CRC） | `bsp_flash` |
 | `utils/*` | 纯算法（Mahony / 校准 / 向量 / CRC / 日志），**不依赖 BSP/OS** | — |
 | `os/os_task` | `mw_os_*` 封装 FreeRTOS/CMSIS-RTOS v2 | cmsis_os2 |
@@ -172,11 +184,11 @@ framework/
 
 ### 4.3 APP 层
 
-完全平台无关的业务逻辑层。当前实现聚焦在 **IMU 姿态解算 + 校准 + 参数持久化**，并保留若干外设演示应用：
+完全平台无关的业务逻辑层。当前实现聚焦在 **IMU 姿态解算 + ESKF 状态估计 + 校准 + 参数持久化**，并保留若干外设演示应用：
 
 | 模块 | 形态 | 状态 | 功能 |
 |------|------|------|------|
-| `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准 → Mahony 解算 |
+| `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 |
 | `app_imu_cal` | 状态机 | 启用 | 长按 3s 触发陀螺 + 加速度六面校准 |
 | `app_imu_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
 | `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU 校准 |
@@ -204,7 +216,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 
 | 线程 | 优先级 | 栈 | 周期 | 职责 |
 |------|--------|-----|------|------|
-| `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → Mahony 姿态解算 → 10Hz 节流打印 |
+| `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → Mahony 姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
 | `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键更新（演示应用按需启用） |
 | `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 
@@ -237,10 +249,10 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 | 传感器抽象 | drivers/ + sensors/ | AP_* 类层次 | `imu_dev` 虚函数表 + 三态读取 |
 | 调度模型 | 单线程 + 中断 | 多线程（ChibiOS） | FreeRTOS 多线程（IMU 独立高优先级） |
 | 参数系统 | CLI 静态结构 | AP_Param 动态系统 | group 注册 + 双扇区乒乓 + CRC |
-| 校准/姿态算法 | 自研 | 自研 | **直接移植/参考 ArduPilot 实现** |
+| 校准/姿态/状态估计算法 | 自研 | 自研 | 参考 ArduPilot 与 ESKF 参考工程，按当前分层重封装 |
 | 复杂度 | 中 | 高 | 低-中（聚焦 IMU 链路，适度分层） |
 
-**定位**：介于 Betaflight（紧凑）与 ArduPilot（完备）之间，当前以「打通 IMU → 校准 → 姿态 → 参数持久化」全链路为里程碑，算法直接借鉴 ArduPilot。
+**定位**：介于 Betaflight（紧凑）与 ArduPilot（完备）之间，当前以「打通 IMU → 校准 → 姿态/状态估计 → 参数持久化」全链路为里程碑，算法按中间层库方式逐步扩展。
 
 ---
 
@@ -254,7 +266,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 | 飞控核心 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`（混控）、`app_failsafe` | 基于已有姿态输出搭建控制链路 |
 | 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | — |
 | 通信协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi` |
-| 工具扩展 | `utils/filter`（低通/卡尔曼）、`utils/ringbuffer` | — |
+| 工具扩展 | `utils/filter`（低通）、`utils/ringbuffer`、更多 `algorithm/*` 状态估计算法 | — |
 | OS 封装扩展 | `os_sem` / `os_mutex` / `os_queue` / `os_timer` | 当前仅实现 `os_task`（任务 + 延时） |
 | BSP 扩展 | `bsp_can`、独立 `bsp_timer`/`bsp_dma`/`bsp_int` 模块 | 当前 DMA/中断在各驱动内部处理 |
 

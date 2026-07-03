@@ -259,6 +259,75 @@
 #define BSP_IMU_ROTATION        ROTATION_YAW_270
 
 /* ============================================================
+ * ESKF 配置
+ * ============================================================
+ * 这些宏会被 Middleware/algorithm/eskf/eskf_config.h 读取。
+ * 默认只启用 IMU 预测 + 重力观测更新，其它观测源先关闭，后续接入传感器时再打开。
+ */
+#ifndef BSP_ESKF_OBS_GRAVITY_ENABLE
+#define BSP_ESKF_OBS_GRAVITY_ENABLE      1
+#endif
+#ifndef BSP_ESKF_OBS_GNSS_POS_ENABLE
+#define BSP_ESKF_OBS_GNSS_POS_ENABLE     0
+#endif
+#ifndef BSP_ESKF_OBS_GNSS_VEL_ENABLE
+#define BSP_ESKF_OBS_GNSS_VEL_ENABLE     0
+#endif
+#ifndef BSP_ESKF_OBS_GNSS_HEIGHT_ENABLE
+#define BSP_ESKF_OBS_GNSS_HEIGHT_ENABLE  0
+#endif
+#ifndef BSP_ESKF_OBS_GNSS_HEAD_ENABLE
+#define BSP_ESKF_OBS_GNSS_HEAD_ENABLE    0
+#endif
+#ifndef BSP_ESKF_OBS_MAG_ENABLE
+#define BSP_ESKF_OBS_MAG_ENABLE          0
+#endif
+#ifndef BSP_ESKF_OBS_BARO_ENABLE
+#define BSP_ESKF_OBS_BARO_ENABLE         0
+#endif
+#ifndef BSP_ESKF_OBS_FLOW_ENABLE
+#define BSP_ESKF_OBS_FLOW_ENABLE         0
+#endif
+#ifndef BSP_ESKF_OBS_TOF_ENABLE
+#define BSP_ESKF_OBS_TOF_ENABLE          0
+#endif
+#ifndef BSP_ESKF_OBS_UWB_ENABLE
+#define BSP_ESKF_OBS_UWB_ENABLE          0
+#endif
+#ifndef BSP_ESKF_OBS_ODOM_NHC_ENABLE
+#define BSP_ESKF_OBS_ODOM_NHC_ENABLE     0
+#endif
+
+/* 噪声参数沿用参考 ESKF 工程的默认量级，可按具体 IMU 数据手册和实测 Allan 方差调整。 */
+#ifndef BSP_ESKF_ACCEL_NOISE_MPS2
+#define BSP_ESKF_ACCEL_NOISE_MPS2        (0.75e-3f * 9.80665f)
+#endif
+#ifndef BSP_ESKF_GYRO_NOISE_RAD_S
+#define BSP_ESKF_GYRO_NOISE_RAD_S        (0.285f * 0.01745329251994329577f)
+#endif
+#ifndef BSP_ESKF_ACCEL_BIAS_RW_MPS2
+#define BSP_ESKF_ACCEL_BIAS_RW_MPS2      (0.75e-6f * 9.80665f)
+#endif
+#ifndef BSP_ESKF_GYRO_BIAS_RW_RAD_S
+#define BSP_ESKF_GYRO_BIAS_RW_RAD_S      (0.285e-3f * 0.01745329251994329577f)
+#endif
+#ifndef BSP_ESKF_GRAVITY_NOISE_MPS2
+#define BSP_ESKF_GRAVITY_NOISE_MPS2      1.0f
+#endif
+#ifndef BSP_ESKF_GRAVITY_GATE_MPS2
+#define BSP_ESKF_GRAVITY_GATE_MPS2       (0.1f * 9.80665f)
+#endif
+#ifndef BSP_ESKF_GRAVITY_UPDATE_PERIOD_S
+#define BSP_ESKF_GRAVITY_UPDATE_PERIOD_S 0.05f
+#endif
+#ifndef BSP_ESKF_GRAVITY_CHI_SQUARE
+#define BSP_ESKF_GRAVITY_CHI_SQUARE      6.635f
+#endif
+#ifndef BSP_ESKF_ACCEL_INPUT_IS_GRAVITY
+#define BSP_ESKF_ACCEL_INPUT_IS_GRAVITY  1
+#endif
+
+/* ============================================================
  * 外设时钟使能辅助宏
  * ============================================================ */
 
