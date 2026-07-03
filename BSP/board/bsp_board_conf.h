@@ -7,6 +7,7 @@
 #define BSP_BOARD_CONF_H
 
 #include "stm32f4xx_hal.h"
+#include "serial_manager.h"
 
 /* ============================================================
  * GPIO 引脚定义
@@ -39,6 +40,54 @@
 #define BSP_UART2_TX_PIN       GPIO_PIN_2
 #define BSP_UART2_RX_PORT      GPIOA
 #define BSP_UART2_RX_PIN       GPIO_PIN_3
+
+/* UART6 - CRSF/ELRS 接收机验证口 (PC6=TX, PC7=RX) */
+#define BSP_UART6              USART6
+#define BSP_UART6_TX_PORT      GPIOC
+#define BSP_UART6_TX_PIN       GPIO_PIN_6
+#define BSP_UART6_RX_PORT      GPIOC
+#define BSP_UART6_RX_PIN       GPIO_PIN_7
+
+/* SerialManager 板级默认配置。
+ * 修改这些宏即可切换串口承载的协议，例如 Console、ELRS/CRSF、GPS 等。
+ */
+#ifndef BSP_SERIAL0_PROTOCOL
+#define BSP_SERIAL0_PROTOCOL   SERIAL_PROTOCOL_CONSOLE
+#endif
+#ifndef BSP_SERIAL0_BAUD
+#define BSP_SERIAL0_BAUD       115200U
+#endif
+#ifndef BSP_SERIAL0_OPTIONS
+#define BSP_SERIAL0_OPTIONS    SERIAL_OPTION_NONE
+#endif
+
+#ifndef BSP_SERIAL1_PROTOCOL
+#define BSP_SERIAL1_PROTOCOL   SERIAL_PROTOCOL_NONE
+#endif
+#ifndef BSP_SERIAL1_BAUD
+#define BSP_SERIAL1_BAUD       115200U
+#endif
+#ifndef BSP_SERIAL1_OPTIONS
+#define BSP_SERIAL1_OPTIONS    SERIAL_OPTION_NONE
+#endif
+
+#ifndef BSP_SERIAL2_PROTOCOL
+#define BSP_SERIAL2_PROTOCOL   SERIAL_PROTOCOL_CRSF
+#endif
+#ifndef BSP_SERIAL2_BAUD
+#define BSP_SERIAL2_BAUD       420000U
+#endif
+#ifndef BSP_SERIAL2_OPTIONS
+#define BSP_SERIAL2_OPTIONS    SERIAL_OPTION_NONE
+#endif
+
+/* 串口表项格式：ENTRY(id, UART外设, 协议, 波特率, 选项)
+ * id 与 SERIALn 概念一致：0/1/2 分别表示 Serial0/Serial1/Serial2。
+ */
+#define BSP_SERIAL_PORT_TABLE(ENTRY) \
+    ENTRY(0, BSP_UART_DEBUG, BSP_SERIAL0_PROTOCOL, BSP_SERIAL0_BAUD, BSP_SERIAL0_OPTIONS) \
+    ENTRY(1, BSP_UART2,      BSP_SERIAL1_PROTOCOL, BSP_SERIAL1_BAUD, BSP_SERIAL1_OPTIONS) \
+    ENTRY(2, BSP_UART6,      BSP_SERIAL2_PROTOCOL, BSP_SERIAL2_BAUD, BSP_SERIAL2_OPTIONS)
 
 /* ============================================================
  * PWM/Timer 外设定义

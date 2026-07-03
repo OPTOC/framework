@@ -24,6 +24,7 @@
 #include "task.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "bsp_uart.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -223,6 +224,36 @@ void SPI3_IRQHandler(void)
   uint32_t sr = spi->SR;
   spi->SR = 0;
   (void)sr;
+}
+
+void USART1_IRQHandler(void)
+{
+  bsp_uart_irq_handler(USART1);
+}
+
+void USART2_IRQHandler(void)
+{
+  bsp_uart_irq_handler(USART2);
+}
+
+void USART3_IRQHandler(void)
+{
+  bsp_uart_irq_handler(USART3);
+}
+
+void UART4_IRQHandler(void)
+{
+  bsp_uart_irq_handler(UART4);
+}
+
+void UART5_IRQHandler(void)
+{
+  bsp_uart_irq_handler(UART5);
+}
+
+void USART6_IRQHandler(void)
+{
+  bsp_uart_irq_handler(USART6);
 }
 
 /* USER CODE BEGIN 1 */

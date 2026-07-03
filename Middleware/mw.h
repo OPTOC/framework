@@ -8,6 +8,7 @@
 #define MW_H
 
 #include "app.h"
+#include "serial_manager.h"
 #include <stdarg.h>
 
 /* ============================================================
@@ -124,6 +125,24 @@ app_ret_t mw_uart_send_string(mw_dev_t dev, const char *str, size_t len);
  * @param ch  字节
  */
 void mw_uart_send_char(mw_dev_t dev, char ch);
+
+/**
+ * @brief UART 阻塞/短超时接收原始字节
+ * @param dev        UART 设备句柄
+ * @param data       接收缓冲区
+ * @param len        期望接收长度
+ * @param timeout_ms 超时时间；传 0 可用于轮询式读取
+ * @return APP_OK 表示收到数据；APP_NO_DATA 表示超时无数据；APP_ERR 表示错误
+ */
+app_ret_t mw_uart_receive(mw_dev_t dev, uint8_t *data, size_t len, uint32_t timeout_ms);
+
+/**
+ * @brief 按 SerialManager 协议配置查找 UART
+ * @param protocol 协议类型，如 SERIAL_PROTOCOL_CRSF
+ * @param instance 第几个匹配项，0 表示第一个
+ * @return UART 设备句柄，未找到返回 NULL
+ */
+mw_dev_t mw_uart_find_serial(serial_protocol_t protocol, uint8_t instance);
 
 /* ============================================================
  * 时间接口

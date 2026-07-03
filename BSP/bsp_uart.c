@@ -111,6 +111,7 @@ struct bsp_uart_dev_s {
  * ============================================================ */
 
 #define BSP_UART_MAX_DEVICES  4
+#define BSP_UART_RX_FIFO_SIZE 512U
 
 static struct bsp_uart_dev_s uart_devices[BSP_UART_MAX_DEVICES];
 static uint8_t uart_device_count = 0;
@@ -118,6 +119,10 @@ static uint8_t uart_device_count = 0;
 /* DMA 缓冲区对齐 */
 static uint8_t uart_tx_dma_buf[BSP_UART_MAX_DEVICES][256] __attribute__((aligned(4)));
 static uint8_t uart_rx_dma_buf[BSP_UART_MAX_DEVICES][256] __attribute__((aligned(4)));
+static uint8_t uart_rx_fifo[BSP_UART_MAX_DEVICES][BSP_UART_RX_FIFO_SIZE];
+static volatile uint16_t uart_rx_fifo_head[BSP_UART_MAX_DEVICES];
+static volatile uint16_t uart_rx_fifo_tail[BSP_UART_MAX_DEVICES];
+static volatile uint32_t uart_rx_fifo_overflow[BSP_UART_MAX_DEVICES];
 
 /* ============================================================
  * 内部函数
@@ -134,6 +139,57 @@ static struct bsp_uart_dev_s *bsp_uart_find_by_instance(USART_TypeDef *instance)
         }
     }
     return NULL;
+}
+
+static uint8_t bsp_uart_get_index(const struct bsp_uart_dev_s *dev)
+{
+    /* dev 均来自 uart_devices 静态池，指针差值就是对应 FIFO 下标。 */
+    return (uint8_t)(dev - uart_devices);
+}
+
+static void bsp_uart_rx_fifo_reset(struct bsp_uart_dev_s *dev)
+{
+    uint8_t index = bsp_uart_get_index(dev);
+    uart_rx_fifo_head[index] = 0U;
+    uart_rx_fifo_tail[index] = 0U;
+    uart_rx_fifo_overflow[index] = 0U;
+}
+
+static void bsp_uart_rx_fifo_push(struct bsp_uart_dev_s *dev, uint8_t byte)
+{
+    uint8_t index = bsp_uart_get_index(dev);
+    uint16_t head = uart_rx_fifo_head[index];
+    uint16_t next = (uint16_t)((head + 1U) % BSP_UART_RX_FIFO_SIZE);
+
+    if (next == uart_rx_fifo_tail[index]) {
+        /* FIFO 满时丢弃最旧字节，优先保留最新串口流，便于 CRSF 重新同步帧头。 */
+        uart_rx_fifo_tail[index] = (uint16_t)((uart_rx_fifo_tail[index] + 1U) % BSP_UART_RX_FIFO_SIZE);
+        uart_rx_fifo_overflow[index]++;
+    }
+
+    uart_rx_fifo[index][head] = byte;
+    uart_rx_fifo_head[index] = next;
+}
+
+static size_t bsp_uart_rx_fifo_read(struct bsp_uart_dev_s *dev, uint8_t *data, size_t len)
+{
+    size_t count = 0U;
+    uint8_t index = bsp_uart_get_index(dev);
+
+    while (count < len) {
+        /* head/tail 会在中断和任务上下文同时访问，这里只保护一次出队操作。 */
+        __disable_irq();
+        if (uart_rx_fifo_tail[index] == uart_rx_fifo_head[index]) {
+            __enable_irq();
+            break;
+        }
+
+        data[count++] = uart_rx_fifo[index][uart_rx_fifo_tail[index]];
+        uart_rx_fifo_tail[index] = (uint16_t)((uart_rx_fifo_tail[index] + 1U) % BSP_UART_RX_FIFO_SIZE);
+        __enable_irq();
+    }
+
+    return count;
 }
 
 /**
@@ -261,6 +317,7 @@ bsp_uart_dev bsp_uart_init(const bsp_uart_config_t *config)
     dev->rx_mode  = config->rx_mode;
     dev->tx_busy  = 0;
     dev->rx_busy  = 0;
+    bsp_uart_rx_fifo_reset(dev);
 
     /* 使能时钟 */
     BSP_UART_CLK_ENABLE(config->instance);
@@ -299,6 +356,8 @@ bsp_uart_dev bsp_uart_init(const bsp_uart_config_t *config)
     IRQn_Type irqn = bsp_uart_get_irqn(config->instance);
     HAL_NVIC_EnableIRQ(irqn);
     HAL_NVIC_SetPriority(irqn, BSP_NVIC_PRIORITY_UART_RX, 0);
+    __HAL_UART_ENABLE_IT(&dev->handle, UART_IT_RXNE);
+    __HAL_UART_ENABLE_IT(&dev->handle, UART_IT_ERR);
 
     return dev;
 }
@@ -346,15 +405,25 @@ bsp_ret_t bsp_uart_receive(bsp_uart_dev dev, uint8_t *data, size_t len, uint32_t
         return BSP_ERR;
     }
 
-    HAL_StatusTypeDef status = HAL_UART_Receive(&dev->handle, data, len, timeout);
-    switch (status) {
-        case HAL_OK:
+    /* 接收统一走中断 FIFO。
+     * 这样高速 CRSF/ELRS 字节流不会依赖上层轮询频率，也避免 HAL_UART_Receive
+     * 在 timeout=0 时只能碰巧拿到当前字节的问题。
+     */
+    size_t received = 0U;
+    uint32_t start_ms = HAL_GetTick();
+
+    while (received < len) {
+        received += bsp_uart_rx_fifo_read(dev, &data[received], len - received);
+        if (received == len) {
             return BSP_OK;
-        case HAL_TIMEOUT:
+        }
+
+        if (timeout == 0U || (HAL_GetTick() - start_ms) >= timeout) {
             return BSP_TIMEOUT;
-        default:
-            return BSP_ERR;
+        }
     }
+
+    return BSP_OK;
 }
 
 bsp_ret_t bsp_uart_send_it(bsp_uart_dev dev, const uint8_t *data, size_t len)
@@ -472,6 +541,26 @@ void bsp_uart_poll(bsp_uart_dev dev)
 
     /* IT 和 DMA 模式需要调用 HAL_UART_IRQHandler */
     HAL_UART_IRQHandler(&dev->handle);
+}
+
+void bsp_uart_irq_handler(USART_TypeDef *instance)
+{
+    struct bsp_uart_dev_s *dev = bsp_uart_find_by_instance(instance);
+    if (dev == NULL) {
+        return;
+    }
+
+    uint32_t sr = instance->SR;
+
+    if ((sr & USART_SR_RXNE) != 0U) {
+        /* 读 SR 后读 DR 会清除 RXNE；若同时存在 ORE，也会释放接收状态。 */
+        uint8_t byte = (uint8_t)(instance->DR & 0xFFU);
+        bsp_uart_rx_fifo_push(dev, byte);
+    } else if ((sr & (USART_SR_ORE | USART_SR_FE | USART_SR_NE | USART_SR_PE)) != 0U) {
+        /* 没有有效字节时仍需读 DR 清错误，避免后续 RXNE 不再触发。 */
+        volatile uint32_t dummy = instance->DR;
+        (void)dummy;
+    }
 }
 
 USART_TypeDef *bsp_uart_get_instance(bsp_uart_dev dev)

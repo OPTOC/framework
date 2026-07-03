@@ -43,6 +43,21 @@ static mw_dev_t mw_uart_alloc(bsp_uart_dev uart)
     return (mw_dev_t)&uart_pool[uart_pool_count++];
 }
 
+static mw_dev_t mw_uart_wrap(bsp_uart_dev uart)
+{
+    if (uart == NULL) {
+        return NULL;
+    }
+
+    for (uint8_t i = 0; i < uart_pool_count; i++) {
+        if (uart_pool[i].uart == uart) {
+            return (mw_dev_t)&uart_pool[i];
+        }
+    }
+
+    return mw_uart_alloc(uart);
+}
+
 /* ============================================================
  * UART 操作实现
  * ============================================================ */
@@ -65,6 +80,29 @@ void mw_uart_send_char(mw_dev_t dev, char ch)
     mw_uart_pool_item_t *item = (mw_uart_pool_item_t *)dev;
     uint8_t byte = (uint8_t)ch;
     bsp_uart_send(item->uart, &byte, 1, 100);
+}
+
+app_ret_t mw_uart_receive(mw_dev_t dev, uint8_t *data, size_t len, uint32_t timeout_ms)
+{
+    if (dev == NULL || data == NULL || len == 0U) {
+        return APP_ERR;
+    }
+
+    mw_uart_pool_item_t *item = (mw_uart_pool_item_t *)dev;
+    bsp_ret_t ret = bsp_uart_receive(item->uart, data, len, timeout_ms);
+
+    if (ret == BSP_OK) {
+        return APP_OK;
+    }
+    if (ret == BSP_TIMEOUT) {
+        return APP_NO_DATA;
+    }
+    return APP_ERR;
+}
+
+mw_dev_t mw_uart_find_serial(serial_protocol_t protocol, uint8_t instance)
+{
+    return mw_uart_wrap(serial_manager_find_uart(protocol, instance));
 }
 
 /* ============================================================

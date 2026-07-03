@@ -7,6 +7,7 @@
 #define BSP_UART_BOARD_H
 
 #include "bsp_uart.h"
+#include "serial_manager.h"
 
 /* ============================================================
  * 板级设备声明
@@ -33,6 +34,16 @@ bsp_uart_dev bsp_board_get_debug_uart(void);
  * @return UART 设备句柄
  */
 bsp_uart_dev bsp_board_get_uart2(void);
+
+/**
+ * @brief 按 SerialManager id 获取板级串口。
+ */
+bsp_uart_dev bsp_board_get_serial_by_id(uint8_t id);
+
+/**
+ * @brief 按协议和实例号查找板级串口。
+ */
+bsp_uart_dev bsp_board_find_serial(serial_protocol_t protocol, uint8_t instance);
 
 /**
  * @brief 板级 UART 初始化

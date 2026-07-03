@@ -179,6 +179,13 @@ bsp_ret_t bsp_uart_register_callback(bsp_uart_dev dev, bsp_uart_callback_t callb
 void bsp_uart_poll(bsp_uart_dev dev);
 
 /**
+ * @brief UART 中断入口
+ * @note  各 USARTx_IRQHandler 调用该函数，把 RXNE 收到的字节放入 BSP 内部 FIFO。
+ * @param instance UART 外设基地址
+ */
+void bsp_uart_irq_handler(USART_TypeDef *instance);
+
+/**
  * @brief 获取 UART 外设基地址
  * @param dev UART 设备句柄
  * @return USART 外设基地址
