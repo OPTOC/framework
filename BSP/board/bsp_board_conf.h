@@ -160,6 +160,31 @@
 #define BSP_I2C2_DMA_CHANNEL     DMA_CHANNEL_7
 
 /* ============================================================
+ * 磁力计配置
+ * ============================================================
+ * 当前默认 QMC5883 连接到 I2C1 传感器总线：PB8=SCL，PB9=SDA。
+ * 后续新增磁力计芯片时，可在平台层按这些宏选择不同后端驱动。
+ */
+#ifndef BSP_MAG_ENABLE
+#define BSP_MAG_ENABLE              1
+#endif
+#ifndef BSP_MAG_DRIVER_QMC5883
+#define BSP_MAG_DRIVER_QMC5883      1
+#endif
+#ifndef BSP_MAG_QMC5883_ADDR_7BIT
+#define BSP_MAG_QMC5883_ADDR_7BIT   0x0DU
+#endif
+#ifndef BSP_MAG_QMC5883_ODR
+#define BSP_MAG_QMC5883_ODR         QMC5883_ODR_100HZ
+#endif
+#ifndef BSP_MAG_QMC5883_RANGE
+#define BSP_MAG_QMC5883_RANGE       QMC5883_RANGE_2G
+#endif
+#ifndef BSP_MAG_QMC5883_OSR
+#define BSP_MAG_QMC5883_OSR         QMC5883_OSR_512
+#endif
+
+/* ============================================================
  * SPI 外设定义
  * ============================================================ */
 

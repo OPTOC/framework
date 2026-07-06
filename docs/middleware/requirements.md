@@ -17,10 +17,13 @@ Middleware/
 │   ├── mw_adc_stm32.c/h       # ADC 适配
 │   ├── mw_time_stm32.c/h      # 时间戳 ms/us
 │   ├── mw_spi_stm32.c/h       # SPI 总线适配（供 IMU），软件 NSS
+│   ├── mw_i2c_stm32.c/h       # I2C 总线适配（供磁力计等低速传感器）
 │   ├── mw_imu_stm32.c/h       # IMU 设备封装 + 三态读取
+│   ├── mw_mag_stm32.c/h       # 磁力计设备封装 + QMC5883 默认实例
 │   └── mw_log_port.c/h        # 非阻塞日志后端（环形缓冲 + drain 任务）
 ├── device/
 │   ├── imu/                   # imu_dev.h 抽象 + icm42688 驱动 + attitude 姿态服务
+│   ├── mag/                   # mag_dev.h 抽象 + qmc5883 后端驱动
 │   └── button/                # 按键状态机
 ├── algorithm/                 # 中间层软件算法库，不归属于具体设备驱动
 │   └── eskf/                  # ESKF 状态估计，当前仅接入 IMU 预测与重力观测
@@ -50,6 +53,7 @@ Middleware/
 ## 四、关键机制
 
 - **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
+- **磁力计前后端**：APP 通过 `mw_get_mag()` / `mw_mag_read()` 访问 `mag_dev` 前端，当前后端为 I2C1(PB8/PB9) 上的 QMC5883。见 [`mag.md`](mag.md)。
 - **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
 - **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
 - **掉电安全参数**：双扇区乒乓 + CRC32，写一半掉电旧数据完好。见 [`param_storage.md`](param_storage.md)。
@@ -59,6 +63,7 @@ Middleware/
 - [`platform_layer.md`](platform_layer.md) — 平台适配层细节
 - [`imu_attitude.md`](imu_attitude.md) — IMU 驱动 + 姿态解算
 - [`imu_calibration.md`](imu_calibration.md) — 校准算法与流程
+- [`mag.md`](mag.md) — 磁力计抽象与 QMC5883 驱动
 - [`eskf.md`](eskf.md) — 中间层 ESKF 算法库
 - [`logging.md`](logging.md) — 日志系统
 - [`param_storage.md`](param_storage.md) — 参数存储
@@ -67,7 +72,7 @@ Middleware/
 
 | 方向 | 模块 |
 |------|------|
-| 传感器 | `device/baro`(BMP280/MS5611)、`device/mag`(QMC5883L)、`device/gps`(NMEA/UBX) |
+| 传感器 | `device/baro`(BMP280/MS5611)、`device/gps`(NMEA/UBX) |
 | 协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can` |
 | 工具/算法 | `utils/filter`(低通)、`utils/ringbuffer`、更多 `algorithm/*` 观测更新模块 |
 | OS 封装 | `os_sem` / `os_mutex` / `os_queue` / `os_timer`（当前仅 `os_task`） |

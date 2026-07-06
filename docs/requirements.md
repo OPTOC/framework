@@ -20,8 +20,8 @@ BSP Layer        ← 板级抽象层（句柄式驱动 + board/ 板级实例，�
 
 | 层 | 目录 | 已实现核心 |
 |----|------|-----------|
-| APP | `APP/` | IMU 250Hz 姿态/状态估计线程、IMU 六面校准、参数持久化、按键、LED/UART/PWM/ADC 演示 |
-| Middleware | `Middleware/` | mw.h 接口 + platform 适配；ICM-42688 驱动 + imu_dev；Mahony 姿态；algorithm/eskf；param 双扇区乒乓；校准/向量/CRC/日志；mw_os 任务封装 |
+| APP | `APP/` | IMU 250Hz 姿态/状态估计线程、磁力计 1Hz 监控、IMU 六面校准、参数持久化、按键、LED/UART/PWM/ADC 演示 |
+| Middleware | `Middleware/` | mw.h 接口 + platform 适配；ICM-42688 驱动 + imu_dev；QMC5883 驱动 + mag_dev；Mahony 姿态；algorithm/eskf；param 双扇区乒乓；校准/向量/CRC/日志；mw_os 任务封装 |
 | BSP | `BSP/` | GPIO/UART/PWM/ADC/I2C/SPI/Flash 句柄式驱动 + 板级实例 |
 | 芯片库/RTOS | `Core/` `Drivers/` `Middlewares/` | HAL、FreeRTOS(CMSIS-RTOS v2)、USB CDC |
 
@@ -39,6 +39,7 @@ BSP Layer        ← 板级抽象层（句柄式驱动 + board/ 板级实例，�
 | [`middleware/platform_layer.md`](middleware/platform_layer.md) | 平台适配层（mw_*_stm32） |
 | [`middleware/imu_attitude.md`](middleware/imu_attitude.md) | IMU 驱动 + 姿态解算 |
 | [`middleware/imu_calibration.md`](middleware/imu_calibration.md) | IMU 校准（陀螺 + 加速度六面） |
+| [`middleware/mag.md`](middleware/mag.md) | 磁力计抽象 + QMC5883 驱动 |
 | [`middleware/eskf.md`](middleware/eskf.md) | 中间层 ESKF 算法库 |
 | [`middleware/logging.md`](middleware/logging.md) | 非阻塞日志系统 |
 | [`middleware/param_storage.md`](middleware/param_storage.md) | Flash 参数缓存存储 |

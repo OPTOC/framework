@@ -23,13 +23,13 @@
 ┌─────────────────────────────────────────────────────────────────────┐
 │                            APP 层 (应用层，平台无关)                   │
 │  app_imu(250Hz姿态/状态估计线程) · app_imu_cal(六面校准) · app_key(按键)│
-│  app_param/app_imu_param/app_pid_param(参数) · app_led/uart/pwm/adc   │
+│  app_param/app_imu_param/app_pid_param(参数) · app_mag_monitor/led    │
 └────────────────────────────┬────────────────────────────────────────┘
                              │ 仅调用 Middleware 接口（mw.h / attitude.h / param.h ...）
 ┌────────────────────────────▼────────────────────────────────────────┐
 │                         Middleware 层 (中间层)                         │
 │  接口声明: mw.h          平台实现: platform/mw_*_stm32.c               │
-│  device/ (icm42688+imu_dev, button) · algorithm/ (eskf)               │
+│  device/ (icm42688+imu_dev, qmc5883+mag_dev, button) · algorithm/eskf │
 │  storage/ (param 双扇区乒乓) · utils/ (mahony, calib, math, crc, debug)│
 │  os/     (mw_os_* 任务/延时封装)                                       │
 └────────────────────────────┬────────────────────────────────────────┘
@@ -81,7 +81,9 @@ framework/
 │   │   ├── mw_adc_stm32.c/h          # ADC 适配（电池电压）
 │   │   ├── mw_time_stm32.c/h         # 时间戳（ms/us）
 │   │   ├── mw_spi_stm32.c/h          # SPI 总线适配（供 IMU 使用）
+│   │   ├── mw_i2c_stm32.c/h          # I2C 总线适配（供磁力计等传感器）
 │   │   ├── mw_imu_stm32.c/h          # IMU 设备封装 + 三态读取
+│   │   ├── mw_mag_stm32.c/h          # 磁力计设备封装 + QMC5883 默认实例
 │   │   └── mw_log_port.c/h           # ★ 非阻塞日志后端（环形缓冲 + drain 任务）
 │   ├── device/
 │   │   ├── imu/
@@ -89,6 +91,9 @@ framework/
 │   │   │   ├── icm42688.c/h          # ICM-42688-P/V 驱动（FIFO + AAF）
 │   │   │   ├── icm42688_regs.h       # 寄存器/位/FIFO 包定义
 │   │   │   └── attitude.c/h          # 姿态解算服务（封装 Mahony + 轴向重映射）
+│   │   ├── mag/
+│   │   │   ├── mag_dev.h             # 统一磁力计抽象接口（三态返回码）
+│   │   │   └── qmc5883.c/h           # QMC5883 I2C 磁力计后端驱动
 │   │   └── button/
 │   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按）
 │   ├── algorithm/
@@ -121,6 +126,7 @@ framework/
 │   ├── app_imu.c/h                   # 250Hz IMU 姿态解算 + ESKF 输入线程
 │   ├── app_imu_cal.c/h               # IMU 校准状态机（陀螺 + 加速度六面）
 │   ├── app_imu_param.c/h             # IMU 校准参数 group（18 floats）
+│   ├── app_mag_monitor.c/h           # QMC5883 磁力计 1Hz 监控打印
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
 │   ├── app_param.c/h                 # 参数集中注册 + load_all/save_all 包装
 │   ├── app_pid_param.c/h             # PID 增益参数 group（示例）
@@ -169,6 +175,7 @@ framework/
 | `mw.h` | 对 APP 暴露的统一接口声明 | — |
 | `platform/mw_*_stm32.c` | `mw.h` 在 STM32 上的实现（调 BSP） | BSP |
 | `device/imu` | ICM-42688 驱动 + `imu_dev` 抽象 + `attitude` 姿态服务 | `mw_spi` / utils |
+| `device/mag` | `mag_dev` 前端抽象 + QMC5883 I2C 后端驱动 | `mw_i2c` |
 | `device/button` | 按键状态机 | `mw_gpio`（句柄由 APP 传入） |
 | `algorithm/eskf` | 中间层状态估计算法库，当前接入校准/旋转后的 IMU 数据做名义状态预测与重力观测更新 | `utils/math` |
 | `storage/param` | Flash 参数缓存（双扇区乒乓 + CRC） | `bsp_flash` |
@@ -184,13 +191,14 @@ framework/
 
 ### 4.3 APP 层
 
-完全平台无关的业务逻辑层。当前实现聚焦在 **IMU 姿态解算 + ESKF 状态估计 + 校准 + 参数持久化**，并保留若干外设演示应用：
+完全平台无关的业务逻辑层。当前实现聚焦在 **IMU 姿态解算 + ESKF 状态估计 + 磁力计验证 + 校准 + 参数持久化**，并保留若干外设演示应用：
 
 | 模块 | 形态 | 状态 | 功能 |
 |------|------|------|------|
 | `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 |
 | `app_imu_cal` | 状态机 | 启用 | 长按 3s 触发陀螺 + 加速度六面校准 |
 | `app_imu_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
+| `app_mag_monitor` | 10ms tick 内 1Hz 节流 | 启用 | 读 QMC5883 磁力计 → 打印 raw/uT/状态 |
 | `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU 校准 |
 | `app_led` | 10ms tick | 启用 | 1Hz 状态灯心跳 |
 | `app_uart` / `app_pwm` / `app_adc` | 10ms tick | 默认关闭 | 外设演示（在 `freertos.c` 中注释） |
@@ -217,7 +225,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 | 线程 | 优先级 | 栈 | 周期 | 职责 |
 |------|--------|-----|------|------|
 | `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → Mahony 姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
-| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键更新（演示应用按需启用） |
+| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计监控更新（演示应用按需启用） |
 | `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 
 > 设计取舍：把高频确定性任务（IMU 250Hz）独立成高优先级线程并用绝对节拍 `mw_os_delay_until_ms()`；把不确定耗时的串口输出降到最低优先级，避免日志阻塞拖累姿态解算（曾导致成簇空读）。
@@ -246,7 +254,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 |------|-----------|-----------|--------|
 | 分层架构 | 驱动 + 飞控核心（扁平） | AP_HAL + 库 + 机型（深度分层） | BSP + Middleware + APP（三层 + 平台子层） |
 | 硬件抽象 | CMSIS-HAL 混合 | AP_HAL 多后端 | BSP 句柄式封装 + `platform/` 子层 |
-| 传感器抽象 | drivers/ + sensors/ | AP_* 类层次 | `imu_dev` 虚函数表 + 三态读取 |
+| 传感器抽象 | drivers/ + sensors/ | AP_* 类层次 | `imu_dev` / `mag_dev` 虚函数表 + 三态读取 |
 | 调度模型 | 单线程 + 中断 | 多线程（ChibiOS） | FreeRTOS 多线程（IMU 独立高优先级） |
 | 参数系统 | CLI 静态结构 | AP_Param 动态系统 | group 注册 + 双扇区乒乓 + CRC |
 | 校准/姿态/状态估计算法 | 自研 | 自研 | 参考 ArduPilot 与 ESKF 参考工程，按当前分层重封装 |
@@ -262,7 +270,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 
 | 方向 | 规划模块 | 说明 |
 |------|---------|------|
-| 传感器扩展 | `device/baro`（BMP280/MS5611）、`device/mag`（QMC5883L）、`device/gps`（NMEA/UBX） | 复用 `imu_dev` 同样的 `*_dev.h` 抽象模式 |
+| 传感器扩展 | `device/baro`（BMP280/MS5611）、`device/gps`（NMEA/UBX）、更多磁力计后端 | 复用 `mag_dev` / `*_dev.h` 抽象模式 |
 | 飞控核心 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`（混控）、`app_failsafe` | 基于已有姿态输出搭建控制链路 |
 | 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | — |
 | 通信协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi` |

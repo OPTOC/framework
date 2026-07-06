@@ -13,6 +13,7 @@
 | IMU 校准 | `app_imu_cal` | 随 IMU 线程 | 250Hz | ✅ 启用 |
 | IMU 参数 | `app_imu_param` | — | — | ✅ 启用 |
 | 按键 | `app_key` | `defaultTask` | 10ms | ✅ 启用 |
+| 磁力计监控 | `app_mag_monitor` | `defaultTask` | 1Hz | ✅ 启用 |
 | LED 心跳 | `app_led` | `defaultTask` | 1Hz | ✅ 启用 |
 | 参数集中管理 | `app_param` / `app_pid_param` | `main()` 加载 | — | ✅ 启用 |
 | 非阻塞日志 drain | `mw_log_port_task` | `logTask` | 按需 | ✅ 启用 |
@@ -116,7 +117,20 @@ void app_led_set/toggle(...);
 
 ---
 
-## 6. 演示应用（默认关闭）
+## 6. 磁力计监控（`app_mag_monitor`）
+
+默认读取 I2C1(PB8/PB9) 上的 QMC5883，通过 `mw_mag_read()` 每 1 秒打印一次原始值、uT 换算值、温度和状态寄存器。
+
+```c
+void app_mag_monitor_init(app_mag_monitor_t *mon);
+void app_mag_monitor_update(app_mag_monitor_t *mon);
+```
+
+该应用只用于当前硬件验证；后续姿态/导航融合应直接从中间层磁力计接口读取数据。详见 [`../middleware/mag.md`](../middleware/mag.md)。
+
+---
+
+## 7. 演示应用（默认关闭）
 
 在 `defaultTask` 中已 `init` 但 `update` 被注释，按需取消注释启用：
 
@@ -128,7 +142,7 @@ void app_led_set/toggle(...);
 
 ---
 
-## 7. 启动与运行时
+## 8. 启动与运行时
 
 ```
 main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init()
@@ -136,7 +150,7 @@ main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init(
 
 freertos.c 线程：
   imuThread (AboveNormal, 4KB, 4ms)  : app_imu_thread_entry
-  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key update
+  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update
   logTask (Low, 1KB)                 : mw_log_port_task（日志 drain）
 ```
 

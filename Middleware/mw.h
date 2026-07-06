@@ -238,6 +238,34 @@ app_ret_t mw_imu_read(mw_imu_dev_t dev, void *data);
 const char *mw_imu_get_type_name(mw_imu_dev_t dev);
 
 /* ============================================================
+ * 磁力计设备操作
+ * ============================================================ */
+
+/**
+ * @brief 磁力计设备句柄（不透明）
+ */
+typedef struct mag_dev_s *mw_mag_dev_t;
+
+/**
+ * @brief 获取主磁力计设备（当前默认 QMC5883）
+ * @return 磁力计设备句柄，未初始化返回 NULL
+ */
+mw_mag_dev_t mw_get_mag(void);
+
+/**
+ * @brief 读取磁力计数据
+ * @param dev  磁力计设备句柄
+ * @param data 输出数据，实际类型为 mag_data_t
+ * @return APP_OK / APP_NO_DATA / APP_ERR
+ */
+app_ret_t mw_mag_read(mw_mag_dev_t dev, void *data);
+
+/**
+ * @brief 获取磁力计设备类型字符串
+ */
+const char *mw_mag_get_type_name(mw_mag_dev_t dev);
+
+/* ============================================================
  * 姿态解算服务（基于 Mahony 互补滤波，6 轴 IMU）
  * ============================================================ */
 

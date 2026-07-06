@@ -144,6 +144,12 @@ uint8_t      mw_pwm_get_duty(mw_pwm_dev_t dev);
 mw_adc_dev_t mw_get_adc_battery(void);
 uint16_t     mw_adc_read_channel(mw_adc_dev_t dev, uint8_t channel);
 
+/* I2C 平台封装（mw_i2c_stm32.h，设备驱动使用，APP 通常不直接调用） */
+mw_i2c_dev_t mw_i2c_get_sensor(void);
+app_ret_t    mw_i2c_mem_read(mw_i2c_dev_t dev, uint8_t addr_7bit,
+                             uint16_t reg, uint8_t reg_size,
+                             uint8_t *data, size_t len, uint32_t timeout_ms);
+
 /* 时间 */
 app_time_t mw_time_get_ms(void);
 uint64_t   mw_time_get_us(void);
@@ -175,7 +181,19 @@ void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
 bool mw_attitude_is_initialized(void);
 ```
 
-### 2.4 ESKF 状态估计（`eskf.h`）
+### 2.4 磁力计（`mag_dev.h` / `mw.h`）
+
+```c
+typedef struct mag_dev_s *mw_mag_dev_t;
+
+mw_mag_dev_t mw_get_mag(void);                  // 当前默认 QMC5883
+app_ret_t    mw_mag_read(mw_mag_dev_t dev, void *data); // data 指向 mag_data_t
+const char  *mw_mag_get_type_name(mw_mag_dev_t dev);
+```
+
+`mag_data_t` 包含 raw 三轴、uT 三轴、温度、状态寄存器和时间戳。返回码同样使用 `APP_OK` / `APP_NO_DATA` / `APP_ERR` 三态。详见 [`middleware/mag.md`](middleware/mag.md)。
+
+### 2.5 ESKF 状态估计（`eskf.h`）
 
 ```c
 typedef struct {
@@ -194,7 +212,7 @@ void eskf_get_euler_deg(const eskf_t *eskf, float *roll, float *pitch, float *ya
 
 ESKF 位于 `Middleware/algorithm/eskf/`，当前由 `app_imu` 送入已校准、已旋转的 IMU 数据。详见 [`middleware/eskf.md`](middleware/eskf.md)。
 
-### 2.5 参数存储（`param.h`，经 `mw.h` 间接引入）
+### 2.6 参数存储（`param.h`，经 `mw.h` 间接引入）
 
 ```c
 void           mw_param_init(void);
@@ -209,7 +227,7 @@ uint32_t       mw_param_get_seq(void);
 
 详见 [`middleware/param_storage.md`](middleware/param_storage.md)。
 
-### 2.6 日志（`debug.h`）
+### 2.7 日志（`debug.h`）
 
 ```c
 #define MW_LOG_E(module, ...)   // 错误
@@ -225,7 +243,7 @@ void           mw_log_set_file_info(bool en);
 
 非阻塞后端（`mw_log_port.h`）：`mw_log_port_init()` / `mw_log_port_task()` / `mw_log_port_dropped()`。详见 [`middleware/logging.md`](middleware/logging.md)。
 
-### 2.7 OS 封装（`os_task.h`）
+### 2.8 OS 封装（`os_task.h`）
 
 ```c
 int  mw_os_task_create(const char *name, mw_task_fn fn, void *arg,
@@ -234,7 +252,7 @@ void mw_os_delay_ms(uint32_t ms);                              // 相对延时
 void mw_os_delay_until_ms(uint32_t *last_wake_ms, uint32_t period_ms);  // 绝对周期节拍
 ```
 
-### 2.8 IMU 驱动 / 按键 / 校准 / 数学（设备与工具）
+### 2.9 IMU / 磁力计 / 按键 / 校准 / 数学（设备与工具）
 
 ```c
 /* IMU 驱动（imu_dev.h / icm42688.h）：通常由 mw_imu_stm32 内部实例化 */

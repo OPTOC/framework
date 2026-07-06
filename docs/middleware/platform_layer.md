@@ -15,8 +15,8 @@ APP ──include mw.h──▶ mw_get_imu() / mw_pwm_set_duty() / ...
                           ▼
         Middleware/platform/mw_stm32.c   ← mw_init() 总入口 + getter 转发
                           │
-   ┌──────────┬───────────┼───────────┬───────────┬──────────┐
- gpio       uart        pwm/adc      time/spi    imu        log_port
+   ┌──────────┬───────────┼───────────┬───────────┬──────────┬──────────┐
+ gpio       uart        pwm/adc      time/spi/i2c imu/mag    log_port
 mw_*_stm32.c（各子模块：内部静态设备池 + alloc/getter + 调 BSP）
 ```
 
@@ -37,7 +37,9 @@ void mw_init(void)
     mw_adc_stm32_init();     /* 电池 ADC */
     mw_time_stm32_init();    /* 时间戳（HAL 已就绪，可选） */
     mw_spi_stm32_init();     /* 传感器 SPI 总线 */
+    mw_i2c_stm32_init();     /* 传感器 I2C 总线 */
     mw_imu_stm32_init();     /* IMU（依赖 SPI 就绪） */
+    mw_mag_stm32_init();     /* 磁力计（依赖 I2C 就绪） */
     mw_attitude_init();      /* 姿态算法（纯算法） */
     mw_param_init();         /* 参数管理器（纯算法） */
     mw_log_port_init();      /* 非阻塞日志后端 */
@@ -58,7 +60,9 @@ void mw_init(void)
 | `mw_adc_stm32` | `mw_adc_read_channel`、`mw_get_adc_battery` | 12-bit，附 mV 转换 |
 | `mw_time_stm32` | `mw_time_get_ms/_us` | 基于 `HAL_GetTick()` |
 | `mw_spi_stm32` | `mw_spi_get_sensor/_aux`、`mw_spi_transmit_receive`、`mw_spi_read_reg/write_reg`、`mw_spi_cs_low/high` | **软件 NSS**：收发前手动拉低 CS、收发后拉高；对 HAL `pRxData==NULL` 用 dummy 缓冲兜底 |
+| `mw_i2c_stm32` | `mw_i2c_get_sensor/_aux`、`mw_i2c_mem_read/write`、`mw_i2c_is_ready` | 对 device 层使用 7-bit 地址，内部转换为 STM32 HAL 地址 |
 | `mw_imu_stm32` | `mw_get_imu`、`mw_imu_read`、`mw_imu_get_type_name` | 实例化 ICM-42688 + 三态读取，见下 |
+| `mw_mag_stm32` | `mw_get_mag`、`mw_mag_read`、`mw_mag_get_type_name` | 默认实例化 QMC5883，见 [`mag.md`](mag.md) |
 | `mw_log_port` | 日志后端 | 见 [`logging.md`](logging.md) |
 
 ---

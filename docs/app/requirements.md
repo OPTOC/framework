@@ -13,6 +13,7 @@ APP/
 ├── app_imu.c/h                 # 250Hz IMU 姿态解算 + ESKF 输入线程（启用）
 ├── app_imu_cal.c/h             # IMU 校准状态机：陀螺 + 加速度六面（启用）
 ├── app_imu_param.c/h           # IMU 校准参数 group（18 floats，启用）
+├── app_mag_monitor.c/h         # 磁力计 1Hz 监控打印（启用）
 │
 ├── app_key.c/h                 # 按键应用：事件 → 触发 IMU 校准（启用）
 │
@@ -56,6 +57,7 @@ ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
                                 ▼
                          ├──▶ mw_attitude_update() ──▶ Roll/Pitch/Yaw
                          └──▶ eskf_predict() ──▶ ESKF 名义状态
+QMC5883 ──mw_mag_read()──▶ app_mag_monitor(1Hz) ──▶ raw/uT/状态打印
 按键 ──button_tick()──▶ app_key ──事件──▶ app_imu_cal(状态机)
                                                 │ 六面校准完成
                                                 ▼

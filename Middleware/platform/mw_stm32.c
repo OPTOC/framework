@@ -10,7 +10,9 @@
 #include "mw_pwm_stm32.h"
 #include "mw_adc_stm32.h"
 #include "mw_spi_stm32.h"
+#include "mw_i2c_stm32.h"
 #include "mw_imu_stm32.h"
+#include "mw_mag_stm32.h"
 #include "mw_log_port.h"
 #include "attitude.h"
 #include "param.h"
@@ -29,7 +31,10 @@ void mw_init(void)
     mw_time_stm32_init();
     /* SPI 与 IMU 必须在 SPI 总线（BSP 层）就绪后才能 init */
     mw_spi_stm32_init();
+    /* I2C 传感器总线用于磁力计等低速传感器。 */
+    mw_i2c_stm32_init();
     mw_imu_stm32_init();
+    mw_mag_stm32_init();
     /* 姿态服务纯算法，平台无关；放到 mw_init 里统一初始化 */
     mw_attitude_init();
 
@@ -100,4 +105,13 @@ mw_adc_dev_t mw_get_adc_battery(void)
 mw_imu_dev_t mw_get_imu(void)
 {
     return mw_imu_get_dev_internal();
+}
+
+/* ============================================================
+ * 磁力计设备获取（转发到 mw_mag_stm32）
+ * ============================================================ */
+
+mw_mag_dev_t mw_get_mag(void)
+{
+    return mw_mag_get_dev_internal();
 }

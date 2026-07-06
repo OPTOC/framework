@@ -31,6 +31,7 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
+#include "app_mag_monitor.h"
 #include "app_mavlink_monitor.h"
 #include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
 /* app_param_test 暂不使用（IMU 校准已接管按键事件）：
@@ -62,6 +63,7 @@ static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
 static app_key_t key_ctrl;
+static app_mag_monitor_t mag_monitor;
 static app_mavlink_monitor_t mavlink_monitor;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
 
@@ -185,6 +187,9 @@ void StartDefaultTask(void *argument)
   /* 初始化 MAVLink 接收验证应用：默认读取 UART6(Serial2, MAVLink, 460800)。 */
   app_mavlink_monitor_init(&mavlink_monitor);
 
+  /* 初始化磁力计验证应用：默认读取 I2C1 上的 QMC5883，并 1Hz 打印。 */
+  app_mag_monitor_init(&mag_monitor);
+
   /* app_param_test 已关闭（IMU 校准接管按键事件）*/
   /* app_param_test_print_all(); */
   /* app_param_test_install_key_cb(&key_ctrl); */
@@ -213,6 +218,9 @@ void StartDefaultTask(void *argument)
 
     /* 轮询 MAVLink 字节流并 1Hz 打印解析结果。 */
     app_mavlink_monitor_update(&mavlink_monitor);
+
+    /* 读取磁力计并 1Hz 打印原始值和 uT 数据。 */
+    app_mag_monitor_update(&mag_monitor);
 
     osDelay(10);  /* 10ms 周期 */
   }
