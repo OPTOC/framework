@@ -13,6 +13,8 @@
 | IMU 校准 | `app_imu_cal` | 随 IMU 线程 | 250Hz | ✅ 启用 |
 | IMU 参数 | `app_imu_param` | — | — | ✅ 启用 |
 | 按键 | `app_key` | `defaultTask` | 10ms | ✅ 启用 |
+| 磁力计校准 | `app_mag_cal` | `defaultTask` | 20ms 采样 / 1Hz 进度 | ✅ 启用 |
+| 磁力计参数 | `app_mag_param` | — | — | ✅ 启用 |
 | 磁力计监控 | `app_mag_monitor` | `defaultTask` | 1Hz | ✅ 启用 |
 | LED 心跳 | `app_led` | `defaultTask` | 1Hz | ✅ 启用 |
 | 参数集中管理 | `app_param` / `app_pid_param` | `main()` 加载 | — | ✅ 启用 |
@@ -71,7 +73,7 @@ for (;;) {
 
 ## 3. 按键（`app_key`）
 
-单按键（PB10，低电平有效），内嵌 `button_t` 状态机，事件转发给 IMU 校准。
+单按键（PB10，低电平有效），内嵌 `button_t` 状态机，事件转发给 IMU / 磁力计校准。
 
 ```c
 void app_key_init(app_key_t *k);                         /* 取 mw_get_btn_user() + 注册默认回调 */
@@ -79,12 +81,12 @@ void app_key_update(app_key_t *k);                       /* 10ms tick → button
 void app_key_register_callback(app_key_t *k, button_event_cb_t cb, void *arg);
 ```
 
-**按键状态机**（`Middleware/device/button`）：消抖 20ms、通用长按阈值 800ms、双击窗口 250ms。事件：
-`BTN_EVT_PRESS_DOWN / PRESS_UP / SINGLE_CLICK / DOUBLE_CLICK / LONG_PRESS_START`。
+**按键状态机**（`Middleware/device/button`）：消抖 20ms、通用长按阈值 3000ms、双击窗口 250ms。事件：
+`BTN_EVT_PRESS_DOWN / PRESS_UP / SINGLE_CLICK / DOUBLE_CLICK / LONG_PRESS_START / SINGLE_LONG_PRESS`。
 
-> `SINGLE_CLICK` 用于确认六面校准的当前面；`LONG_PRESS_START` 是通用按键事件，按满 800ms 并松手后触发。IMU 校准的 3 秒触发由 `app_key_default_cb()` 记录 `PRESS_DOWN` 到释放事件的时长完成；满足阈值时直接调用 `app_imu_start_calibration()`，校准状态机不读取按键状态。
+> `SINGLE_CLICK` 用于确认六面校准的当前面；`LONG_PRESS_START` 是普通长按释放事件，按满 3000ms 并松手后触发；`SINGLE_LONG_PRESS` 是短按一次后第二次按住并释放的组合事件。校准状态机不读取按键状态，只接收 `app_key_default_cb()` 分发的业务命令。
 
-默认行为：单击 → 确认校准当前面；按住 3s 后释放 → 启动 IMU 校准。
+默认行为：单击 → 确认 IMU 六面校准当前面；按住 3s 后释放 → 启动 IMU 校准；单击后在双击窗口内再次按住 3s 并释放 → 启动磁力计校准。
 
 ---
 
@@ -98,10 +100,12 @@ int  app_param_save(void);            /* 包装 mw_param_save_all（阻塞 1~4s�
 
 const app_imu_calib_t *app_imu_param_get(void);
 app_imu_calib_t       *app_imu_param_get_mut(void);
+const app_mag_calib_t *app_mag_param_get(void);
+app_mag_calib_t       *app_mag_param_get_mut(void);
 const app_pid_gains_t *app_pid_param_get(void);     /* PID 增益示例（9 floats） */
 ```
 
-group id：`MW_PARAM_GROUP_IMU=0x0001`、`MW_PARAM_GROUP_PID=0x0002`。新增 group 步骤见 [`../middleware/param_storage.md`](../middleware/param_storage.md) §6。
+group id：`MW_PARAM_GROUP_IMU=0x0001`、`MW_PARAM_GROUP_PID=0x0002`、`MW_PARAM_GROUP_MAG=0x0003`。新增 group 步骤见 [`../middleware/param_storage.md`](../middleware/param_storage.md) §6。
 
 ---
 
@@ -119,14 +123,16 @@ void app_led_set/toggle(...);
 
 ## 6. 磁力计监控（`app_mag_monitor`）
 
-默认读取 I2C1(PB8/PB9) 上的 QMC5883，通过 `mw_mag_read()` 每 1 秒打印一次原始值、uT 换算值、温度和状态寄存器。
+默认读取 I2C1(PB8/PB9) 上的 QMC5883，通过 `mw_mag_read()` 每 1 秒打印一次原始值、传感器坐标系 uT、机体系 uT、平放航向、基于 Mahony roll/pitch 的倾斜补偿航向、温度和状态寄存器。
 
 ```c
 void app_mag_monitor_init(app_mag_monitor_t *mon);
 void app_mag_monitor_update(app_mag_monitor_t *mon);
 ```
 
-该应用只用于当前硬件验证；后续姿态/导航融合应直接从中间层磁力计接口读取数据。详见 [`../middleware/mag.md`](../middleware/mag.md)。
+磁力计校准由 `app_mag_cal` 编排：按键“单击后长按”启动，运行时每 20ms 读取一帧磁力计数据送入 `mag_calibrator`，1Hz 打印进度，成功后写入 `app_mag_param` 并保存到 Flash。校准参数在磁力计物理坐标系内生效，正常输出时再按 `BSP_MAG_ROTATION` 旋转到机体系。校准期间普通监控暂停，避免抢读同一颗 QMC5883。
+
+详见 [`../middleware/mag.md`](../middleware/mag.md)。
 
 ---
 

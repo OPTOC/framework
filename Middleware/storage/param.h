@@ -144,7 +144,8 @@ extern "C" {
 typedef enum {
     MW_PARAM_GROUP_IMU       = 0x0001,   /**< IMU 校准（陀螺+加速度计） */
     MW_PARAM_GROUP_PID       = 0x0002,   /**< PID 增益（示例用） */
-    /* 0x0003 ~ 0xFFFE 留给后续新增 */
+    MW_PARAM_GROUP_MAG       = 0x0003,   /**< 磁力计校准（hard-iron + scale） */
+    /* 0x0004 ~ 0xFFFE 留给后续新增 */
     MW_PARAM_GROUP_RESERVED  = 0xFFFF,   /**< 保留（不要使用） */
 } mw_param_group_id_t;
 

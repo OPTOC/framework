@@ -31,6 +31,7 @@
 #include "app_adc.h"
 #include "app_imu.h"
 #include "app_key.h"
+#include "app_mag_cal.h"
 #include "app_mag_monitor.h"
 #include "app_mavlink_monitor.h"
 #include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
@@ -63,6 +64,7 @@ static app_uart_t uart_ctrl;
 static app_pwm_sweep_t pwm_ctrl;
 static app_adc_t adc_ctrl;
 static app_key_t key_ctrl;
+static app_mag_cal_t mag_cal;
 static app_mag_monitor_t mag_monitor;
 static app_mavlink_monitor_t mavlink_monitor;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
@@ -179,9 +181,13 @@ void StartDefaultTask(void *argument)
    * 此处不再调用 app_imu_init / app_imu_update。 */
   early_heartbeat_toggle();  /* 阶段 8: 初始化完成 */
 
+  /* 初始化磁力计校准应用：由按键“单击后长按”触发，成功后保存到 Flash。 */
+  app_mag_cal_init(&mag_cal);
+
   /* 初始化按键应用（GPIOB10：单击/双击/长按）
    *   - 短按 -> IMU accel 校准 "确认面"
-   *   - 长按 3 秒 -> 启动 IMU 完整校准（先 gyro 静置，再 accel 六面）*/
+   *   - 长按 3 秒 -> 启动 IMU 完整校准（先 gyro 静置，再 accel 六面）
+   *   - 单击后长按 -> 启动磁力计校准 */
   app_key_init(&key_ctrl);
 
   /* 初始化 MAVLink 接收验证应用：默认读取 UART6(Serial2, MAVLink, 460800)。 */
@@ -219,8 +225,12 @@ void StartDefaultTask(void *argument)
     /* 轮询 MAVLink 字节流并 1Hz 打印解析结果。 */
     app_mavlink_monitor_update(&mavlink_monitor);
 
-    /* 读取磁力计并 1Hz 打印原始值和 uT 数据。 */
-    app_mag_monitor_update(&mag_monitor);
+    /* 磁力计校准运行期间独占读取磁力计，避免监控 APP 抢读同一帧数据。 */
+    app_mag_cal_update(&mag_cal);
+    if (!app_mag_cal_is_running(&mag_cal)) {
+      /* 读取磁力计并 1Hz 打印原始值、校准后 uT 数据。 */
+      app_mag_monitor_update(&mag_monitor);
+    }
 
     osDelay(10);  /* 10ms 周期 */
   }

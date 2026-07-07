@@ -123,7 +123,7 @@ SUCCESS（显示 5s）→ 自动回到正常模式
 | 按住 3 秒 | `app_key_default_cb()` 统计 `PRESS_DOWN` 到释放事件的时长 | 调 `app_imu_start_calibration()` 启动校准 |
 | 单击 | `BTN_EVT_SINGLE_CLICK` | 确认当前面，进入采样 |
 
-`BTN_EVT_LONG_PRESS_START` 是 `button` 模块的通用 800ms 长按释放事件；`app_key_default_cb()` 会在该事件中根据实际按下时长决定是否启动 3 秒校准。`app_imu_cal_update()` 不读取按键状态，只推进校准流程。
+`BTN_EVT_LONG_PRESS_START` 是 `button` 模块的普通长按释放事件，当前阈值为 3000ms；`app_key_default_cb()` 在该事件中直接调用 `app_imu_start_calibration()`。磁力计校准使用独立的 `BTN_EVT_SINGLE_LONG_PRESS`，因此不会抢占 IMU 校准的普通长按触发。`app_imu_cal_update()` 不读取按键状态，只推进校准流程。
 
 按键状态机细节见 [`../app/applications.md`](../app/applications.md) §按键。
 

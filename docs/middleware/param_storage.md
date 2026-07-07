@@ -287,7 +287,8 @@ typedef struct {
 typedef enum {
     MW_PARAM_GROUP_IMU       = 0x0001,
     MW_PARAM_GROUP_PID       = 0x0002,
-    /* 0x0003 ~ 0xFFFE 留给新增 */
+    MW_PARAM_GROUP_MAG       = 0x0003,
+    /* 0x0004 ~ 0xFFFE 留给新增 */
     MW_PARAM_GROUP_RESERVED  = 0xFFFF,
 } mw_param_group_id_t;
 ```

@@ -14,6 +14,8 @@
  *  - DOUBLE_CLICK     双击（DBLCLICK_GAP 内两次短按）
  *  - LONG_PRESS_START 按下持续 ≥ LONG_PRESS_MS **且** 已释放 才触发
  *                     （"按够了 + 松开"才发，避免按到一半就误触发）
+ *  - SINGLE_LONG_PRESS 单击后长按：短按释放后，在双击窗口内再次按下并保持到
+ *                     LONG_PRESS_MS，释放时触发。用于区分普通长按业务。
  *
  * @par 长按 v2 语义（"按够+松手"才触发）
  *  与早期"按够时长就立刻触发"不同：现在按下后达到 LONG_PRESS_MS 不会
@@ -24,8 +26,8 @@
  * @par "单击+长按"组合
  *  短按 + 短释放 + 第二次按下持续 ≥ LONG_PRESS_MS，会先发出 PRESS_UP，
  *  第二次按下后到 LONG_PRESS_MS 阈值（不发任何事件）→ 松开 → 发出
- *  LONG_PRESS_START。第一次单击的 SINGLE_CLICK 被吞掉（因为它本意
- *  是"双击链路中的第一次短按"，最终判定是 long press）。
+ *  SINGLE_LONG_PRESS。第一次单击的 SINGLE_CLICK 被吞掉（因为它本意
+ *  是"双击/组合键链路中的第一次短按"，最终判定是单击后长按）。
  *
  * @par 回调约束
  *  回调在 button_tick 上下文（通常 defaultTask 10ms 循环）触发，
@@ -67,6 +69,7 @@ typedef enum {
     BTN_EVT_SINGLE_CLICK,           /* 单击 */
     BTN_EVT_DOUBLE_CLICK,           /* 双击 */
     BTN_EVT_LONG_PRESS_START,       /* 长按完成：按满 LONG_PRESS_MS 并已释放 */
+    BTN_EVT_SINGLE_LONG_PRESS,      /* 单击后长按完成：短按一次后第二次按住并释放 */
 } button_event_t;
 
 /* ============================================================
@@ -91,7 +94,7 @@ typedef enum {
     BTN_STATE_IDLE = 0,             /* 空闲 */
     BTN_STATE_DEBOUNCING_PRESS,     /* 等待按下消抖 */
     BTN_STATE_PRESSED,              /* 稳定按下，等待释放或达到长按阈值 */
-    BTN_STATE_LONG_READY,           /* 按下持续 ≥ LONG_PRESS_MS，等待释放触发 LONG_PRESS_START */
+    BTN_STATE_LONG_READY,           /* 按下持续 ≥ LONG_PRESS_MS，等待释放触发长按事件 */
     BTN_STATE_WAIT_DBLCLICK,        /* 第一次短释放，等第二次按下或窗口超时 */
 } button_state_t;
 
@@ -110,6 +113,7 @@ typedef struct button_s {
     app_time_t          release_ms;     /* 当前释放稳定时刻（用于双击窗口） */
     app_time_t          entered_ms;     /* 进入当前状态的时刻（用于窗口计算） */
     bool                candidate_click;/* WAIT_DBLCLICK 中是否有候选单击 */
+    bool                long_after_click;/* 本次 LONG_READY 是否来自"单击后长按"链路 */
 
     /* 事件回调 */
     button_event_cb_t   cb;

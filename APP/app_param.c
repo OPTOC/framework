@@ -4,6 +4,7 @@
  */
 #include "app_param.h"
 #include "app_imu_param.h"
+#include "app_mag_param.h"
 #include "app_pid_param.h"
 #include "mw.h"
 #include "debug.h"
@@ -14,6 +15,7 @@ void app_param_init_and_load(void)
 {
     /* ── 在这里登记每一个 group ─────────────────────────────── */
     app_imu_param_register();   /* IMU 校准 18 个 float */
+    app_mag_param_register();   /* 磁力计校准 hard-iron + scale */
     app_pid_param_register();   /* PID 增益 9 个 float（示例） */
     /* 新增 group：在这里加一行 app_xxx_param_register(); 即可 */
     /* ────────────────────────────────────────────────────── */

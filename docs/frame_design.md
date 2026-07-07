@@ -23,7 +23,7 @@
 ┌─────────────────────────────────────────────────────────────────────┐
 │                            APP 层 (应用层，平台无关)                   │
 │  app_imu(250Hz姿态/状态估计线程) · app_imu_cal(六面校准) · app_key(按键)│
-│  app_param/app_imu_param/app_pid_param(参数) · app_mag_monitor/led    │
+│  app_param/app_imu_param/app_mag_param/app_pid_param · app_mag_cal/monitor│
 └────────────────────────────┬────────────────────────────────────────┘
                              │ 仅调用 Middleware 接口（mw.h / attitude.h / param.h ...）
 ┌────────────────────────────▼────────────────────────────────────────┐
@@ -95,7 +95,7 @@ framework/
 │   │   │   ├── mag_dev.h             # 统一磁力计抽象接口（三态返回码）
 │   │   │   └── qmc5883.c/h           # QMC5883 I2C 磁力计后端驱动
 │   │   └── button/
-│   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按）
+│   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按/单击后长按）
 │   ├── algorithm/
 │   │   └── eskf/
 │   │       ├── eskf.c/h              # ESKF 生命周期、配置与名义状态访问
@@ -111,6 +111,7 @@ framework/
 │   │   ├── mahony.c/h                # Mahony 互补滤波（6 轴 / 9 轴）
 │   │   ├── accel_calibrator.c/h      # 加速度计六面椭球拟合（高斯-牛顿）
 │   │   ├── gyro_calibrator.c/h       # 陀螺仪静置零偏校准（多批次收敛）
+│   │   ├── mag_calibrator.c/h        # 磁力计采样去重 + hard-iron/scale 校准
 │   │   ├── crc.c/h                   # CRC32-IEEE 802.3（无表按位）
 │   │   ├── debug.c/h                 # 分级日志框架（ERR/WRN/INF/DBG）
 │   │   └── math/
@@ -127,6 +128,8 @@ framework/
 │   ├── app_imu.c/h                   # 250Hz IMU 姿态解算 + ESKF 输入线程
 │   ├── app_imu_cal.c/h               # IMU 校准状态机（陀螺 + 加速度六面）
 │   ├── app_imu_param.c/h             # IMU 校准参数 group（18 floats）
+│   ├── app_mag_cal.c/h               # QMC5883 磁力计校准编排（单击后长按触发）
+│   ├── app_mag_param.c/h             # 磁力计校准参数 group
 │   ├── app_mag_monitor.c/h           # QMC5883 磁力计 1Hz 监控打印
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
 │   ├── app_param.c/h                 # 参数集中注册 + load_all/save_all 包装
@@ -198,9 +201,10 @@ framework/
 |------|------|------|------|
 | `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 |
 | `app_imu_cal` | 状态机 | 启用 | 长按 3s 触发陀螺 + 加速度六面校准 |
-| `app_imu_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
-| `app_mag_monitor` | 10ms tick 内 1Hz 节流 | 启用 | 读 QMC5883 磁力计 → 打印 raw/uT/状态 |
-| `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU 校准 |
+| `app_mag_cal` | 10ms tick 内 20ms 采样 | 启用 | 单击后长按触发磁力计校准，成功后保存参数 |
+| `app_imu_param` / `app_mag_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
+| `app_mag_monitor` | 10ms tick 内 1Hz 节流 | 启用 | 读 QMC5883 磁力计 → 打印 raw/uT/cal/状态 |
+| `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU / 磁力计校准 |
 | `app_led` | 10ms tick | 启用 | 1Hz 状态灯心跳 |
 | `app_uart` / `app_pwm` / `app_adc` | 10ms tick | 默认关闭 | 外设演示（在 `freertos.c` 中注释） |
 

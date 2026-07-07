@@ -5,6 +5,10 @@
  *  - 内嵌 button_t core，对外屏蔽 button 状态机细节。
  *  - 默认注册一个调试打印回调（通过 mw_printf 输出事件名），
  *    业务可调用 app_key_register_callback() 覆盖。
+ *  - 默认业务映射：
+ *    * 单击：确认 IMU 加速度计六面校准当前面；
+ *    * 普通长按：启动 IMU 校准；
+ *    * 单击后长按：启动磁力计校准。
  *  - 完全平台无关：只调 mw_get_btn_user() / mw_printf() / button_*。
  *  - 调用方在 defaultTask 10ms 循环内周期性调 app_key_update() 即可。
  *

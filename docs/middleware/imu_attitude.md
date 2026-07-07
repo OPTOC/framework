@@ -86,10 +86,11 @@ void mw_attitude_update(float gx,float gy,float gz, float ax,float ay,float az, 
 void mw_attitude_get_euler(float *roll,float *pitch,float *yaw);       /* 弧度 */
 void mw_attitude_get_euler_deg(float *roll,float *pitch,float *yaw);   /* 度 */
 void mw_attitude_get_quat(float *q0,float *q1,float *q2,float *q3);
+bool mw_attitude_get_snapshot(mw_attitude_snapshot_t *out);            /* 跨线程一致性快照 */
 bool mw_attitude_is_initialized(void);
 ```
 
-**线程模型**：单生产者（IMU 250Hz 线程）写、多消费者读；四元数为 32 位 float，ARM M4 读写原子，无需锁。
+**线程模型**：单生产者（IMU 250Hz 线程）写、多消费者读。单个 32 位 float 在 ARM M4 上读写原子，但 roll/pitch/yaw/quaternion 是多字段组合，跨线程读取应优先使用 `mw_attitude_get_snapshot()`；内部用 seqlock 序号校验，避免读到半新半旧的姿态。
 
 **安装方向**：`BSP_IMU_ROTATION`（`bsp_board_conf.h`）配置，更新时对 6 个原始分量调用 `vector3_rotate()` 重映射到机体系。24 种旋转定义在 `math/rotation.h`，由 `vector3.c` 实现。
 

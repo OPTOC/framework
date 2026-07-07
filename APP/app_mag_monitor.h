@@ -22,7 +22,7 @@ typedef struct {
 /*
  * 磁力计监控 APP 只做功能验证和日志输出：
  * - init 阶段获取 Middleware 磁力计句柄；
- * - update 阶段按固定周期读取并打印；
+ * - update 阶段按固定周期读取并打印 raw/uT/cal 数据；
  * - 不在 APP 内直接操作 I2C 或具体芯片寄存器。
  */
 void app_mag_monitor_init(app_mag_monitor_t *mon);

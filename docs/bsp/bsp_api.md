@@ -189,7 +189,7 @@ uint32_t  bsp_flash_sector_addr/sector_size(uint32_t sector);
 bsp_ret_t bsp_board_init(void);   // 板级总初始化（main.c 调用）
 ```
 
-`bsp_board_conf.h` 是**跨板移植枢纽**，集中定义：GPIO/UART/PWM/ADC/I2C/SPI 引脚与实例、DMA 流/通道、中断优先级、系统时钟（HSE 8MHz → 168MHz）、Flash 参数扇区（sector 10/11）、IMU 安装方向 `BSP_IMU_ROTATION`。
+`bsp_board_conf.h` 是**跨板移植枢纽**，集中定义：GPIO/UART/PWM/ADC/I2C/SPI 引脚与实例、DMA 流/通道、中断优先级、系统时钟（HSE 8MHz → 168MHz）、Flash 参数扇区（sector 10/11）、IMU 安装方向 `BSP_IMU_ROTATION`、磁力计安装方向 `BSP_MAG_ROTATION`。
 
 **默认引脚映射（STM32F405 板）**：
 

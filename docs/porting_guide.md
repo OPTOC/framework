@@ -36,6 +36,7 @@
 
 /* IMU 安装方向（24 种旋转之一） */
 #define BSP_IMU_ROTATION      ROTATION_YAW_270
+#define BSP_MAG_ROTATION      ROTATION_NONE
 
 /* ESKF 噪声与观测源开关：按传感器数据手册或实测 Allan 方差调整 */
 #define BSP_ESKF_OBS_GRAVITY_ENABLE 1
@@ -78,6 +79,7 @@
 
 - [ ] `bsp_board_conf.h` 引脚/外设/DMA/时钟全部对应新硬件
 - [ ] `BSP_IMU_ROTATION` 与 IMU 实际安装方向一致
+- [ ] `BSP_MAG_ROTATION` 与磁力计实际安装方向一致
 - [ ] `BSP_ESKF_*` 噪声和观测源开关符合当前硬件与传感器配置
 - [ ] 链接脚本 FLASH 长度预留了参数扇区，且与 `BSP_FLASH_PARAM_*` 匹配
 - [ ] `Makefile` 芯片宏/启动文件/源清单更新

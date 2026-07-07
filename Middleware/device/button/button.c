@@ -2,7 +2,7 @@
  * @file button.c
  * @brief 通用多事件按键状态机实现
  * @details
- *  5 状态 FSM + 1 flag（candidate_click），10ms tick 轮询驱动。
+ *  5 状态 FSM + 2 flags（candidate_click / long_after_click），10ms tick 轮询驱动。
  *  事件通过 callback 同步通知，禁止在 callback 中阻塞。
  *
  *  状态机详见 button.h 头文件注释。
@@ -25,12 +25,13 @@
  *        ├─ released ─> IDLE                  [emit DOUBLE_CLICK]
  *        └─ hold ≥ LONG_PRESS_MS ─> LONG_READY [不 emit]
  *      LONG_READY
- *        └─ released ─> IDLE                  [emit LONG_PRESS_START]
+ *        └─ released ─> IDLE                  [emit LONG_PRESS_START 或 SINGLE_LONG_PRESS]
  *
  *  @par 长按 v2 语义
  *  按下达到 LONG_PRESS_MS 后进入 LONG_READY 状态，**不发**任何事件。
- *  只有在 LONG_READY 状态下检测到释放，才一次性发 LONG_PRESS_START。
- *  这避免了"按到一半动作就被误触发"的人体直觉问题。
+ *  只有在 LONG_READY 状态下检测到释放，才一次性发长按事件。若本次长按来自
+ *  "短按释放后第二次按住"链路，则发 SINGLE_LONG_PRESS；否则发普通 LONG_PRESS_START。
+ *  这避免了"按到一半动作就被误触发"的人体直觉问题，也让 APP 能区分不同业务。
  */
 #include "button.h"
 #include <stddef.h>
@@ -77,6 +78,7 @@ app_ret_t button_init(button_t *b, mw_dev_t gpio, bool active_low)
     b->release_ms      = 0;
     b->entered_ms      = 0;
     b->candidate_click = false;
+    b->long_after_click = false;
     b->cb              = NULL;
     b->user_arg        = NULL;
     return APP_OK;
@@ -153,10 +155,13 @@ void button_tick(button_t *b)
             }
         } else if ((now - b->entered_ms) >= BUTTON_LONG_PRESS_MS) {
             /* 持续按下达到长按阈值：进入 LONG_READY，等释放才发事件。
-             * 单击链路自然终止（candidate_click 清掉）。
+             * 如果是"第一次短按后，第二次按住"进入这里，需要把这个事实
+             * 先保存到 long_after_click；随后 candidate_click 可以清掉，
+             * 避免释放时再被误判为双击。
              * 不发任何事件，避免"按到一半就误触发"。 */
             b->state          = BTN_STATE_LONG_READY;
             b->entered_ms     = now;
+            b->long_after_click = b->candidate_click;
             b->candidate_click = false;
         }
         break;
@@ -181,14 +186,18 @@ void button_tick(button_t *b)
         break;
 
     /* ----------------------------------------------------------
-     * LONG_READY - 按满 LONG_PRESS_MS 等释放触发 LONG_PRESS_START
+     * LONG_READY - 按满 LONG_PRESS_MS 等释放触发长按事件
      * -------------------------------------------------------- */
     case BTN_STATE_LONG_READY:
         if (!pressed) {
             /* 松手了：现在才发长按事件 */
-            b->state      = BTN_STATE_IDLE;
-            b->entered_ms = now;
-            button_emit(b, BTN_EVT_LONG_PRESS_START);
+            button_event_t evt = b->long_after_click ?
+                                 BTN_EVT_SINGLE_LONG_PRESS :
+                                 BTN_EVT_LONG_PRESS_START;
+            b->state            = BTN_STATE_IDLE;
+            b->entered_ms       = now;
+            b->long_after_click = false;
+            button_emit(b, evt);
         }
         /* 仍按下：继续等释放，不发任何事件 */
         break;
@@ -197,6 +206,7 @@ void button_tick(button_t *b)
         /* 异常状态：自恢复 */
         b->state = BTN_STATE_IDLE;
         b->candidate_click = false;
+        b->long_after_click = false;
         break;
     }
 }

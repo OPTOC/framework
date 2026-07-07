@@ -178,10 +178,11 @@ void mw_attitude_update(float gx,float gy,float gz, float ax,float ay,float az, 
 void mw_attitude_get_euler(float *roll, float *pitch, float *yaw);          // 弧度
 void mw_attitude_get_euler_deg(float *roll, float *pitch, float *yaw);      // 度
 void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
+bool mw_attitude_get_snapshot(mw_attitude_snapshot_t *out);                 // 跨线程一致性快照
 bool mw_attitude_is_initialized(void);
 ```
 
-### 2.4 磁力计（`mag_dev.h` / `mw.h`）
+### 2.4 磁力计（`mag_dev.h` / `mw.h` / `mag_calibrator.h`）
 
 ```c
 typedef struct mag_dev_s *mw_mag_dev_t;
@@ -189,9 +190,17 @@ typedef struct mag_dev_s *mw_mag_dev_t;
 mw_mag_dev_t mw_get_mag(void);                  // 当前默认 QMC5883
 app_ret_t    mw_mag_read(mw_mag_dev_t dev, void *data); // data 指向 mag_data_t
 const char  *mw_mag_get_type_name(mw_mag_dev_t dev);
+void         mw_mag_set_rotation(mw_rotation_t r);
+mw_rotation_t mw_mag_get_rotation(void);
+
+/* 磁力计校准器：输入 uT 样本，输出 hard-iron + scale 参数 */
+void mag_cal_init(mag_calibrator_t *cal);
+void mag_cal_start(mag_calibrator_t *cal);
+void mag_cal_new_sample(mag_calibrator_t *cal, vector3f_t sample_ut);
+bool mag_cal_get_param(const mag_calibrator_t *cal, mag_cal_param_t *out);
 ```
 
-`mag_data_t` 包含 raw 三轴、uT 三轴、温度、状态寄存器和时间戳。返回码同样使用 `APP_OK` / `APP_NO_DATA` / `APP_ERR` 三态。详见 [`middleware/mag.md`](middleware/mag.md)。
+`mag_data_t` 包含 raw 三轴、uT 三轴、温度、状态寄存器和时间戳。返回码同样使用 `APP_OK` / `APP_NO_DATA` / `APP_ERR` 三态。校准器不读硬件，只做样本去重、覆盖度检查和拟合。详见 [`middleware/mag.md`](middleware/mag.md)。
 
 ### 2.5 ESKF 状态估计（`eskf.h`）
 
@@ -267,11 +276,13 @@ app_ret_t button_init(button_t *b, mw_dev_t gpio, bool active_low);
 void      button_tick(button_t *b);                            // 周期 10ms 调用
 void      button_register_callback(button_t *b, button_event_cb_t cb, void *arg);
 
-/* 校准（gyro_calibrator.h / accel_calibrator.h） */
+/* 校准（gyro_calibrator.h / accel_calibrator.h / mag_calibrator.h） */
 bool gyro_cal_start(gyro_calibrator_t *cal);
 void gyro_cal_new_sample(gyro_calibrator_t *cal, const vector3f_t *gyro, const vector3f_t *accel);
 bool accel_cal_start(accel_calibrator_t *cal, accel_cal_fit_type_t fit, uint8_t n, float t);
 void accel_cal_new_sample(accel_calibrator_t *cal, const vector3f_t *accel, float dt, uint32_t now_ms);
+void mag_cal_start(mag_calibrator_t *cal);
+void mag_cal_new_sample(mag_calibrator_t *cal, vector3f_t sample_ut);
 
 /* Mahony（mahony.h）/ 数学工具（vector3.h / quat.h / matrix3.h） */
 void mahony_init(mahony_t *m, float kp, float ki);
@@ -307,7 +318,16 @@ void app_param_init_and_load(void);                    // main.c 调用一次
 int  app_param_save(void);
 const app_imu_calib_t *app_imu_param_get(void);
 app_imu_calib_t       *app_imu_param_get_mut(void);
+const app_mag_calib_t *app_mag_param_get(void);
+app_mag_calib_t       *app_mag_param_get_mut(void);
 const app_pid_gains_t *app_pid_param_get(void);
+
+/* 磁力计校准 / 监控 */
+void app_mag_cal_init(app_mag_cal_t *cal);
+void app_mag_cal_update(app_mag_cal_t *cal);
+void app_mag_cal_start(app_mag_cal_t *cal, uint32_t now_ms);
+void app_mag_monitor_init(app_mag_monitor_t *mon);
+void app_mag_monitor_update(app_mag_monitor_t *mon);
 
 /* 按键 */
 void app_key_init(app_key_t *k);

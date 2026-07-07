@@ -35,6 +35,21 @@ extern "C" {
 #define MW_DEG2RAD    0.01745329251994329577f
 #define MW_RAD2DEG   57.29577951308232087680f
 
+/**
+ * @brief 姿态线程安全快照
+ * @details 用于跨线程一次性读取 Mahony 缓存，保证欧拉角和四元数来自同一次更新。
+ */
+typedef struct {
+    float roll;         /* rad */
+    float pitch;        /* rad */
+    float yaw;          /* rad */
+    float q0;           /* w */
+    float q1;           /* x */
+    float q2;           /* y */
+    float q3;           /* z */
+    bool initialized;   /* 至少完成过一次 update */
+} mw_attitude_snapshot_t;
+
 /* ============================================================
  * API
  * ============================================================ */
@@ -80,17 +95,28 @@ void mw_attitude_update(float gx_rad, float gy_rad, float gz_rad,
  * @param pitch [out] 俯仰（绕 Y）可为 NULL
  * @param yaw   [out] 偏航（绕 Z）可为 NULL
  */
+/* 内部通过 mw_attitude_get_snapshot() 读取，保证 roll/pitch/yaw 属于同一次更新。 */
 void mw_attitude_get_euler(float *roll, float *pitch, float *yaw);
 
 /**
  * @brief 获取最新欧拉角（**度**）
  */
+/* 角度制包装接口；如果调用方还需要四元数，应直接读取 snapshot 避免重复取样时刻不同。 */
 void mw_attitude_get_euler_deg(float *roll_deg, float *pitch_deg, float *yaw_deg);
 
 /**
  * @brief 获取最新四元数 (q0=w, q1=x, q2=y, q3=z)
  */
+/* 内部通过快照读取，保证四个四元数字段来自同一次 Mahony 姿态更新。 */
 void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
+
+/**
+ * @brief 读取当前姿态的一致性快照
+ * @param out [out] 姿态快照
+ * @return true 表示姿态已经初始化，false 表示还没有完成过 update
+ */
+/* 推荐给跨线程、多字段调用点使用，例如磁力计倾斜补偿和日志打印。 */
+bool mw_attitude_get_snapshot(mw_attitude_snapshot_t *out);
 
 /**
  * @brief 是否已经过至少一次 update

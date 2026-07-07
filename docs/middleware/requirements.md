@@ -33,6 +33,7 @@ Middleware/
 │   ├── mahony.c/h             # Mahony 互补滤波
 │   ├── accel_calibrator.c/h   # 加速度计六面椭球拟合
 │   ├── gyro_calibrator.c/h    # 陀螺仪静置零偏
+│   ├── mag_calibrator.c/h     # 磁力计 hard-iron + scale 校准
 │   ├── crc.c/h                # CRC32-IEEE
 │   ├── debug.c/h              # 分级日志框架
 │   └── math/                  # vector3/rotation/quat/matrix3/math_utils
@@ -53,7 +54,7 @@ Middleware/
 ## 四、关键机制
 
 - **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
-- **磁力计前后端**：APP 通过 `mw_get_mag()` / `mw_mag_read()` 访问 `mag_dev` 前端，当前后端为 I2C1(PB8/PB9) 上的 QMC5883。见 [`mag.md`](mag.md)。
+- **磁力计前后端与校准**：APP 通过 `mw_get_mag()` / `mw_mag_read()` 访问 `mag_dev` 前端，当前后端为 I2C1(PB8/PB9) 上的 QMC5883；`mag_calibrator` 负责采样去重、覆盖度检查、球拟合和参数输出。见 [`mag.md`](mag.md)。
 - **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新调度、具体观测模型、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
 - **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
 - **掉电安全参数**：双扇区乒乓 + CRC32，写一半掉电旧数据完好。见 [`param_storage.md`](param_storage.md)。

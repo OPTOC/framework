@@ -9,6 +9,7 @@
 
 #include "app.h"
 #include "serial_manager.h"
+#include "math/rotation.h"
 #include <stdarg.h>
 
 /* ============================================================
@@ -264,6 +265,17 @@ app_ret_t mw_mag_read(mw_mag_dev_t dev, void *data);
  * @brief 获取磁力计设备类型字符串
  */
 const char *mw_mag_get_type_name(mw_mag_dev_t dev);
+
+/**
+ * @brief 设置磁力计物理坐标系到机体系的安装旋转
+ * @param r 旋转枚举，越界值会被忽略
+ */
+void mw_mag_set_rotation(mw_rotation_t r);
+
+/**
+ * @brief 获取当前磁力计安装旋转
+ */
+mw_rotation_t mw_mag_get_rotation(void);
 
 /* ============================================================
  * 姿态解算服务（基于 Mahony 互补滤波，6 轴 IMU）

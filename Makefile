@@ -84,6 +84,7 @@ Middleware/utils/debug.c \
 Middleware/utils/crc.c \
 Middleware/utils/accel_calibrator.c \
 Middleware/utils/gyro_calibrator.c \
+Middleware/utils/mag_calibrator.c \
 Middleware/utils/math/vector3.c \
 Middleware/utils/math/rotation.c \
 Middleware/utils/math/math_utils.c \
@@ -97,10 +98,12 @@ APP/app_pwm.c \
 APP/app_adc.c \
 APP/app_imu.c \
 APP/app_key.c \
+APP/app_mag_cal.c \
 APP/app_mag_monitor.c \
 APP/app_crsf_monitor.c \
 APP/app_mavlink_monitor.c \
 APP/app_imu_param.c \
+APP/app_mag_param.c \
 APP/app_imu_cal.c \
 APP/app_pid_param.c \
 APP/app_param.c \

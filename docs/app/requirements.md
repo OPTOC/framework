@@ -13,6 +13,8 @@ APP/
 ├── app_imu.c/h                 # 250Hz IMU 姿态解算 + ESKF 输入线程（启用）
 ├── app_imu_cal.c/h             # IMU 校准状态机：陀螺 + 加速度六面（启用）
 ├── app_imu_param.c/h           # IMU 校准参数 group（18 floats，启用）
+├── app_mag_cal.c/h             # 磁力计校准状态机：单击后长按触发（启用）
+├── app_mag_param.c/h           # 磁力计校准参数 group（启用）
 ├── app_mag_monitor.c/h         # 磁力计 1Hz 监控打印（启用）
 │
 ├── app_key.c/h                 # 按键应用：事件 → 触发 IMU 校准（启用）
@@ -57,8 +59,12 @@ ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
                                 ▼
                          ├──▶ mw_attitude_update() ──▶ Roll/Pitch/Yaw
                          └──▶ eskf_predict() ──▶ ESKF 名义状态
-QMC5883 ──mw_mag_read()──▶ app_mag_monitor(1Hz) ──▶ raw/uT/状态打印
-按键 ──button_tick()──▶ app_key ──事件──▶ app_imu_cal(状态机)
+QMC5883 ──mw_mag_read()──▶ app_mag_monitor(1Hz)
+                                │ 应用校准参数(app_mag_param)
+                                │ 按 BSP_MAG_ROTATION 旋转到机体系
+                                │ 读取 Mahony roll/pitch 做倾斜补偿
+                                └──▶ raw/uT/body/航向/状态打印
+按键 ──button_tick()──▶ app_key ──事件──▶ app_imu_cal / app_mag_cal(状态机)
                                                 │ 六面校准完成
                                                 ▼
                                    mw_param_save_all() ──▶ Flash
@@ -73,4 +79,4 @@ QMC5883 ──mw_mag_read()──▶ app_mag_monitor(1Hz) ──▶ raw/uT/状�
 | 导航/估计 | `app_pos_ctrl`、`app_gps_rescue`、`app_state_est` |
 | 遥测 | `app_telemetry`、`app_blackbox` |
 
-当前里程碑：打通「IMU → 校准 → 姿态/状态估计 → 参数持久化」全链路，为上述控制/导航模块提供姿态、名义状态与参数基础。
+当前里程碑：打通「IMU → 校准 → 姿态/状态估计 → 参数持久化」以及「QMC5883 → 监控 → 校准 → 参数持久化」链路，为上述控制/导航模块提供姿态、名义状态与传感器参数基础。

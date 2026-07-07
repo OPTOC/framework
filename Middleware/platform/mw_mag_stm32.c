@@ -8,6 +8,7 @@
 #include "bsp_board_conf.h"
 #include "debug.h"
 #include "mag_dev.h"
+#include "math/rotation.h"
 #include "mw_i2c_stm32.h"
 #include "qmc5883.h"
 
@@ -39,6 +40,10 @@
 #define BSP_MAG_QMC5883_OSR QMC5883_OSR_512
 #endif
 
+#ifndef BSP_MAG_ROTATION
+#define BSP_MAG_ROTATION ROTATION_NONE
+#endif
+
 /*
  * 当前工程只实例化一个主磁力计。
  * 设备对象和后端私有数据都放在静态区，避免生命周期和动态内存问题。
@@ -46,6 +51,7 @@
 static mag_dev_t mag_dev_obj;
 static qmc5883_priv_t qmc5883_priv_obj;
 static uint8_t mag_inited_ok = 0U;
+static mw_rotation_t mag_rotation = (mw_rotation_t)BSP_MAG_ROTATION;
 
 mw_mag_dev_t mw_mag_get_dev_internal(void)
 {
@@ -83,6 +89,18 @@ const char *mw_mag_get_type_name(mw_mag_dev_t dev)
     return ((mag_dev_t *)dev)->name;
 }
 
+void mw_mag_set_rotation(mw_rotation_t r)
+{
+    if (MW_ROTATION_IS_VALID(r)) {
+        mag_rotation = r;
+    }
+}
+
+mw_rotation_t mw_mag_get_rotation(void)
+{
+    return mag_rotation;
+}
+
 void mw_mag_stm32_init(void)
 {
 #if BSP_MAG_ENABLE
@@ -98,6 +116,7 @@ void mw_mag_stm32_init(void)
     };
 
     mag_inited_ok = 0U;
+    mag_rotation = (mw_rotation_t)BSP_MAG_ROTATION;
     memset(&mag_dev_obj, 0, sizeof(mag_dev_obj));
     memset(&qmc5883_priv_obj, 0, sizeof(qmc5883_priv_obj));
 
@@ -124,8 +143,11 @@ void mw_mag_stm32_init(void)
     }
 
     mag_inited_ok = 1U;
-    MW_LOG_I(TAG, "init OK: %s", mag_dev_obj.name);
+    MW_LOG_I(TAG, "init OK: %s rotation=%s",
+             mag_dev_obj.name,
+             mw_rotation_name(mag_rotation));
 #else
     mag_inited_ok = 0U;
+    mag_rotation = (mw_rotation_t)BSP_MAG_ROTATION;
 #endif
 }
