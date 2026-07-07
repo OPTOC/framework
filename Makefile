@@ -69,6 +69,10 @@ Middleware/algorithm/eskf/eskf_data.c \
 Middleware/algorithm/eskf/eskf_predict.c \
 Middleware/algorithm/eskf/eskf_update.c \
 Middleware/algorithm/eskf/eskf_kalman.c \
+Middleware/algorithm/eskf/obs_update/eskf_obs_common.c \
+Middleware/algorithm/eskf/obs_update/eskf_obs_gravity.c \
+Middleware/algorithm/eskf/obs_update/eskf_obs_gps.c \
+Middleware/algorithm/eskf/obs_update/eskf_obs_mag.c \
 Middleware/device/button/button.c \
 Middleware/device/mag/qmc5883.c \
 Middleware/device/serial/serial_manager.c \
@@ -212,6 +216,7 @@ C_INCLUDES =  \
 -IMiddleware \
 -IMiddleware/algorithm \
 -IMiddleware/algorithm/eskf \
+-IMiddleware/algorithm/eskf/obs_update \
 -IMiddleware/platform \
 -IMiddleware/device \
 -IMiddleware/device/imu \
@@ -280,7 +285,7 @@ vpath %.s $(sort $(dir $(ASM_SOURCES)))
 OBJECTS += $(addprefix $(BUILD_DIR)/,$(notdir $(ASMM_SOURCES:.S=.o)))
 vpath %.S $(sort $(dir $(ASMM_SOURCES)))
 
-$(BUILD_DIR)/%.o: %.c Makefile | $(BUILD_DIR) 
+$(BUILD_DIR)/%.o: %.c Makefile | $(BUILD_DIR)
 	$(CC) -c $(CFLAGS) -Wa,-a,-ad,-alms=$(BUILD_DIR)/$(notdir $(<:.c=.lst)) $< -o $@
 
 $(BUILD_DIR)/%.o: %.s Makefile | $(BUILD_DIR)

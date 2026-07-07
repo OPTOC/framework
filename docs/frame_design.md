@@ -102,8 +102,9 @@ framework/
 │   │       ├── eskf_config.h         # 编译期噪声/观测源配置
 │   │       ├── eskf_data.c/h         # IMU 数据预处理，预留双子样/同步扩展点
 │   │       ├── eskf_predict.c        # 名义状态预测 + 协方差预测
-│   │       ├── eskf_update.c/h       # 观测残差、误差注入、状态反馈
-│   │       └── eskf_kalman.c/h       # 固定维度 Kalman 公式
+│   │       ├── eskf_update.c/h       # 观测更新调度（等待/开关/数据传入）
+│   │       ├── eskf_kalman.c/h       # 固定维度 Kalman 公式
+│   │       └── obs_update/           # 观测更新：gravity/GPS/MAG 等具体观测模型
 │   ├── storage/
 │   │   └── param.c/h                 # Flash 参数缓存（双扇区乒乓 + CRC32）
 │   ├── utils/
@@ -177,7 +178,7 @@ framework/
 | `device/imu` | ICM-42688 驱动 + `imu_dev` 抽象 + `attitude` 姿态服务 | `mw_spi` / utils |
 | `device/mag` | `mag_dev` 前端抽象 + QMC5883 I2C 后端驱动 | `mw_i2c` |
 | `device/button` | 按键状态机 | `mw_gpio`（句柄由 APP 传入） |
-| `algorithm/eskf` | 中间层状态估计算法库，当前接入校准/旋转后的 IMU 数据做名义状态预测与重力观测更新 | `utils/math` |
+| `algorithm/eskf` | 中间层状态估计算法库，当前接入校准/旋转后的 IMU 数据做名义状态预测；具体观测模型放在 `obs_update/`（观测更新） | `utils/math` |
 | `storage/param` | Flash 参数缓存（双扇区乒乓 + CRC） | `bsp_flash` |
 | `utils/*` | 纯算法（Mahony / 校准 / 向量 / CRC / 日志），**不依赖 BSP/OS** | — |
 | `os/os_task` | `mw_os_*` 封装 FreeRTOS/CMSIS-RTOS v2 | cmsis_os2 |

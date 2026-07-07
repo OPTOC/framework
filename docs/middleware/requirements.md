@@ -26,7 +26,7 @@ Middleware/
 │   ├── mag/                   # mag_dev.h 抽象 + qmc5883 后端驱动
 │   └── button/                # 按键状态机
 ├── algorithm/                 # 中间层软件算法库，不归属于具体设备驱动
-│   └── eskf/                  # ESKF 状态估计，当前仅接入 IMU 预测与重力观测
+│   └── eskf/                  # ESKF 状态估计，obs_update 内按 gravity/GPS/MAG 拆分观测更新
 ├── storage/
 │   └── param.c/h              # Flash 参数缓存（双扇区乒乓 + CRC32）
 ├── utils/                     # 纯算法，不依赖 BSP/OS
@@ -54,7 +54,7 @@ Middleware/
 
 - **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
 - **磁力计前后端**：APP 通过 `mw_get_mag()` / `mw_mag_read()` 访问 `mag_dev` 前端，当前后端为 I2C1(PB8/PB9) 上的 QMC5883。见 [`mag.md`](mag.md)。
-- **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
+- **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新调度、具体观测模型、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
 - **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
 - **掉电安全参数**：双扇区乒乓 + CRC32，写一半掉电旧数据完好。见 [`param_storage.md`](param_storage.md)。
 

@@ -34,7 +34,7 @@ Core/Src/*           # main, freertos, 中断, HAL MSP, system
 BSP/*.c              # 通用驱动 + board/ 板级实例
 Middleware/platform/*.c   # mw_*_stm32 平台实现 + mw_log_port
 Middleware/device/*.c     # icm42688, attitude, button, qmc5883, serial/rc/mavlink
-Middleware/algorithm/*.c  # algorithm/eskf 状态估计算法库
+Middleware/algorithm/*.c  # algorithm/eskf 状态估计算法库（含 obs_update 观测更新子目录）
 Middleware/storage/*.c    # param
 Middleware/utils/*.c      # mahony, debug, crc, accel/gyro 校准, math/vector3, rotation, quat, matrix3
 Middleware/os/*.c         # os_task
@@ -49,7 +49,7 @@ USB_DEVICE/*, Drivers/STM32F4xx_HAL_Driver/Src/*, Middlewares/Third_Party/FreeRT
 ```
 Core/Inc · BSP · BSP/board
 Middleware · Middleware/platform · Middleware/device · Middleware/device/imu
-Middleware/device/button · Middleware/device/mag · Middleware/algorithm · Middleware/algorithm/eskf
+Middleware/device/button · Middleware/device/mag · Middleware/algorithm · Middleware/algorithm/eskf · Middleware/algorithm/eskf/obs_update
 Middleware/storage · Middleware/utils · Middleware/utils/math · Middleware/os · APP
 USB_DEVICE/* · Drivers/* · Middlewares/Third_Party/FreeRTOS/*
 ```

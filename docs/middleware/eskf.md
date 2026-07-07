@@ -28,8 +28,12 @@ ICM-42688 → mw_imu_read()
 | `eskf_config.h` | 编译期宏配置，支持 `BSP_ESKF_*` 或 `ESKF_CFG_*` 覆盖 |
 | `eskf_data.c/h` | IMU 数据预处理；后续双子样、时间同步、延迟补偿优先放这里 |
 | `eskf_predict.c` | 名义状态预测、状态转移矩阵和协方差预测 |
-| `eskf_update.c/h` | 观测残差、序贯更新调用、误差状态注入、零偏限制 |
+| `eskf_update.c/h` | 观测更新调度，只负责开关判断、周期等待和数据传入 |
 | `eskf_kalman.c/h` | 固定 15 维 Kalman 增益与协方差更新公式 |
+| `obs_update/eskf_obs_common.c/h` | 观测更新公共函数：零偏抑制、误差状态反馈到名义状态 |
+| `obs_update/eskf_obs_gravity.c/h` | 重力观测残差、观测矩阵、门限、序贯 Kalman 更新 |
+| `obs_update/eskf_obs_gps.c/h` | GNSS 位置/速度观测更新预留入口 |
+| `obs_update/eskf_obs_mag.c/h` | 磁力计航向观测更新预留入口 |
 | `eskf_internal.h` | 算法内部共享声明，避免污染公共接口 |
 
 数学基础能力放在 `Middleware/utils/math/`：
@@ -75,7 +79,8 @@ void eskf_get_euler_deg(const eskf_t *eskf, float *roll, float *pitch, float *ya
 新增观测源时按以下边界实现：
 
 1. 在 `eskf.h` 中补充观测类型和输入结构，保持公共接口平台无关。
-2. 在 `eskf_update.c` 中实现残差、观测矩阵和误差注入，不在 APP 中写 Kalman 公式。
-3. 在 `eskf_kalman.c` 中复用固定维度增益/协方差更新函数。
-4. 在 `BSP_ESKF_OBS_*_ENABLE` / `ESKF_CFG_OBS_*_ENABLE` 中增加编译期开关。
-5. APP 只负责把时间戳对齐后的观测数据送入 ESKF，不直接操作内部矩阵。
+2. 在 `obs_update/`（观测更新）下新增对应观测文件，例如 `eskf_obs_baro.c/h`，实现残差、观测矩阵、门限和误差注入。
+3. 在 `eskf_update.c` 中只做调度：等待数据、判断开关、把已同步观测传给对应 `eskf_obs_*` 函数。
+4. 在 `eskf_kalman.c` 中复用固定维度增益/协方差更新函数。
+5. 在 `BSP_ESKF_OBS_*_ENABLE` / `ESKF_CFG_OBS_*_ENABLE` 中增加编译期开关。
+6. APP 只负责把时间戳对齐后的观测数据送入 ESKF，不直接操作内部矩阵。

@@ -210,7 +210,7 @@ void eskf_get_state(const eskf_t *eskf, eskf_nominal_state_t *state);
 void eskf_get_euler_deg(const eskf_t *eskf, float *roll, float *pitch, float *yaw);
 ```
 
-ESKF 位于 `Middleware/algorithm/eskf/`，当前由 `app_imu` 送入已校准、已旋转的 IMU 数据。详见 [`middleware/eskf.md`](middleware/eskf.md)。
+ESKF 位于 `Middleware/algorithm/eskf/`，当前由 `app_imu` 送入已校准、已旋转的 IMU 数据；具体观测模型拆到 `Middleware/algorithm/eskf/obs_update/`（观测更新）。详见 [`middleware/eskf.md`](middleware/eskf.md)。
 
 ### 2.6 参数存储（`param.h`，经 `mw.h` 间接引入）
 
