@@ -81,7 +81,7 @@ static void app_imu_eskf_print(const app_imu_t *app)
     eskf_get_state(&app->eskf, &state);
     eskf_get_euler_deg(&app->eskf, &roll_d, &pitch_d, &yaw_d);
 
-    MW_LOG_I("ESKF",
+    MW_LOG_D("ESKF",
              "nom p=(%.2f,%.2f,%.2f)m v=(%.2f,%.2f,%.2f)m/s"
              " rpy=(%.1f,%.1f,%.1f)deg ba=(%.3f,%.3f,%.3f)"
              " bg=(%.2f,%.2f,%.2f)dps",
@@ -129,7 +129,9 @@ void app_imu_init(app_imu_t *app)
     /* 初始化校准管理器 */
     app_imu_cal_init(&app->cal, (imu_dev_t*)app->imu_dev);
 #endif
-
+    /* 设置IMU日志等级 */
+    mw_log_set_module_level(TAG, MW_LOG_INF);
+    mw_log_set_module_level("ESKF", MW_LOG_INF);
     if (app->ok) {
         const char *name = mw_imu_get_type_name(app->imu_dev);
         MW_LOG_I(TAG, "init OK, type=%s, period=%dms (%dHz)",
@@ -177,7 +179,7 @@ void app_imu_print_once(app_imu_t *app)
     float roll_d = 0, pitch_d = 0, yaw_d = 0;
     mw_attitude_get_euler_deg(&roll_d, &pitch_d, &yaw_d);
 
-    MW_LOG_I(TAG,
+    MW_LOG_D(TAG,
              "t=%lu G(%6.1f,%6.1f,%6.1f)dps"
              " A(%5.2f,%5.2f,%5.2f)g T=%5.1fC"
              " | R=%6.1f P=%6.1f Y=%6.1f deg",
@@ -355,22 +357,33 @@ void app_imu_thread_entry(void *arg)
         if (!in_cal_mode && (now_ms - s_app.last_print_ms) >= APP_IMU_PRINT_PERIOD_MS) {
             float roll_d = 0, pitch_d = 0, yaw_d = 0;
             mw_attitude_get_euler_deg(&roll_d, &pitch_d, &yaw_d);
-
-            float gx = (float)last_raw.gyro_x * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float gy = (float)last_raw.gyro_y * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float gz = (float)last_raw.gyro_z * APP_IMU_GYRO_FS_DPS / 32768.0f;
-            float ax = (float)last_raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float ay = (float)last_raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
-            float az = (float)last_raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
+            
+            // float gx = (float)last_raw.gyro_x * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            // float gy = (float)last_raw.gyro_y * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            // float gz = (float)last_raw.gyro_z * APP_IMU_GYRO_FS_DPS / 32768.0f;
+            // float ax = (float)last_raw.accel_x * APP_IMU_ACCEL_FS_G / 32768.0f;
+            // float ay = (float)last_raw.accel_y * APP_IMU_ACCEL_FS_G / 32768.0f;
+            // float az = (float)last_raw.accel_z * APP_IMU_ACCEL_FS_G / 32768.0f;
             float t = imu_temp_raw_to_c_icm(last_raw.temp);
 
-            MW_LOG_I(TAG,
+            /* 不在校准，正常姿态解算，先应用校准参数 */
+            const app_imu_calib_t *calib = app_imu_param_get();
+            vector3f_t gyro_cal, accel_cal;
+
+            app_imu_apply_calibration(calib, &raw, &gyro_cal, &accel_cal);
+
+            /* 校准在 IMU 物理坐标系中完成；姿态解算前再旋转到机体系。 */
+            mw_rotation_t rotation = mw_attitude_get_rotation();
+            vector3_rotate(&gyro_cal, rotation);
+            vector3_rotate(&accel_cal, rotation);
+                
+            MW_LOG_D(TAG,
                      "t=%lu G(%6.1f,%6.1f,%6.1f)dps"
                      " A(%5.2f,%5.2f,%5.2f)g T=%5.1fC"
                      " | R=%6.1f P=%6.1f Y=%6.1f deg"
                      " | ok=%lu nd=%lu err=%lu",
                      (unsigned long)last_raw.timestamp_ms,
-                     gx, gy, gz, ax, ay, az, t,
+                     gyro_cal.x, gyro_cal.y, gyro_cal.z, accel_cal.x, accel_cal.y, accel_cal.z, t,
                      roll_d, pitch_d, yaw_d,
                      (unsigned long)s_app.read_ok,
                      (unsigned long)s_app.read_nodata,

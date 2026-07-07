@@ -17,7 +17,7 @@
  * 编译时默认（来自 bsp_board_conf.h）
  * ============================================================ */
 #ifndef BSP_IMU_ROTATION
-#define BSP_IMU_ROTATION  ROTATION_YAW_270
+#define BSP_IMU_ROTATION  ROTATION_ROLL_180_YAW_270
 #endif
 
 /* ============================================================

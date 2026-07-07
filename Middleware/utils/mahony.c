@@ -88,10 +88,12 @@ void mahony_update_6(mahony_t *m,
         az *= recip_norm;
 
         /* ---- 2. 估计的重力方向（机体坐标系下） ----
-         * 由四元数推导（机体→地球的转置作用于 [0,0,g]） */
-        float vx = 2.0f * (q1 * q3 - q0 * q2);
-        float vy = 2.0f * (q0 * q1 + q2 * q3);
-        float vz = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
+         * 由四元数推导（机体→地球的转置作用于 [0,0,g]） 因为我们的参考的是APM的  所以重力分量应该为[0,0,-g] 
+         * 公式推导是 g_body = R^T * [0,0,-1]g   R是机体坐标转换到导航坐标 那R^T就是导航坐标转换到机体坐标
+         * */
+        float vx = -2.0f * (q1 * q3 - q0 * q2);
+        float vy = -2.0f * (q0 * q1 + q2 * q3);
+        float vz = -(q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3);
 
         /* ---- 3. 误差：测量 × 估计（叉乘等价于 sin(θ) 比例项） ---- */
         float ex = ay * vz - az * vy;

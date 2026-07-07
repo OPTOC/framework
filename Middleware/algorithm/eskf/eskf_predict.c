@@ -8,7 +8,7 @@
 #include "math/matrix3.h"
 
 #include <string.h>
-
+/* F雅可比矩阵计算 */
 static void eskf_build_transition(eskf_t *eskf,
                                   const float dcm[3][3],
                                   vector3f_t accel_body,
@@ -18,11 +18,40 @@ static void eskf_build_transition(eskf_t *eskf,
     float skew_acc[3][3];
     float skew_gyro[3][3];
 
-    /* 15 维误差状态转移矩阵：
-     * pos <- vel
-     * vel <- attitude error + accel bias
-     * attitude <- gyro bias + gyro cross coupling
-     * bias 当前按随机游走处理，状态转移保持单位阵。
+    /*
+     * 15 维误差状态定义：
+     *   δx = [δp_n, δv_n, δθ_n, δb_a, δb_g]^T
+     *
+     * 坐标与符号约定：
+     *   R_nb = dcm，表示机体系 body 到导航系 NED 的旋转矩阵。
+     *   f_b  = accel_body，表示扣除加速度零偏后的机体系比力。
+     *   w_b  = gyro_body，表示扣除陀螺零偏后的机体系角速度。
+     *   δθ_n 为导航系小角度姿态误差；δb_a、δb_g 为机体系零偏误差。
+     *
+     * 当前工程采用的一阶连续误差微分方程为：
+     *   δp_dot     = δv
+     *   δv_dot     = -R_nb * [f_b]x * δθ_n - R_nb * δb_a + n_a
+     *   δθ_dot     = -[w_b]x * δθ_n - δb_g + n_g
+     *   δb_a_dot   = n_ba
+     *   δb_g_dot   = n_bg
+     *
+     * 其中 [.]x 表示反对称叉乘矩阵。该模型暂未考虑地球自转、运输率、
+     * Coriolis 项和重力模型误差；这些项后续做完整组合导航时应在这里扩展。
+     *
+     * 对应连续时间雅可比 F_c 的主要非零块为：
+     *   F_c(p, v)       = I
+     *   F_c(v, θ)       = -R_nb * [f_b]x
+     *   F_c(v, b_a)     = -R_nb
+     *   F_c(θ, θ)       = -[w_b]x
+     *   F_c(θ, b_g)     = -I
+     *   F_c(b_a, b_a)   = 0
+     *   F_c(b_g, b_g)   = 0
+     *
+     * 本函数直接构造一阶离散状态转移矩阵：
+     *   Φ = I + F_c * dt
+     *
+     * 后续协方差预测在 eskf_kalman_predict_covariance() 中完成：
+     *   P(k+1) = Φ * P(k) * Φ^T + Q_d
      */
     memset(eskf->f, 0, sizeof(eskf->f));
     for (uint8_t i = 0; i < ESKF_ERR_STATE_SIZE; i++) {

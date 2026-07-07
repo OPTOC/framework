@@ -51,6 +51,23 @@ void quatf_apply_delta(quatf_t *q, vector3f_t delta_angle_rad)
         return;
     }
 
+    /*
+     * 旋转向量到增量四元数：
+     *   δθ = [δθx, δθy, δθz]^T
+     *   θ  = ||δθ||
+     *   u  = δθ / θ
+     *
+     * 指数映射得到：
+     *   dq = [cos(θ/2), u * sin(θ/2)]
+     *
+     * 展开后避免显式计算单位轴 u：
+     *   dq.w   = cos(θ/2)
+     *   dq.xyz = δθ * sin(θ/2) / θ
+     *
+     * 当 θ 很小时使用一阶近似：
+     *   sin(θ/2) / θ ≈ 1/2
+     *   dq ≈ [1, 0.5 * δθ]
+     */
     if (angle > 1.0e-6f) {
         const float half_angle = 0.5f * angle;
         scale = sinf(half_angle) / angle;
@@ -65,7 +82,19 @@ void quatf_apply_delta(quatf_t *q, vector3f_t delta_angle_rad)
         dq.z = 0.5f * delta_angle_rad.z;
     }
 
-    /* 右乘增量四元数：q(k+1) = q(k) * dq。 */
+    /*
+     * 右乘增量四元数：
+     *   q(k+1) = q(k) ⊗ dq
+     *
+     * 若 q = [q0, q1, q2, q3]，dq = [d0, d1, d2, d3]，则：
+     *   q0' = q0*d0 - q1*d1 - q2*d2 - q3*d3
+     *   q1' = q0*d1 + q1*d0 + q2*d3 - q3*d2
+     *   q2' = q0*d2 - q1*d3 + q2*d0 + q3*d1
+     *   q3' = q0*d3 + q1*d2 - q2*d1 + q3*d0
+     *
+     * 这里采用右乘，是因为 delta_angle_rad 表示机体系增量旋转，
+     * 与当前工程姿态积分和 ESKF 误差反馈的约定保持一致。
+     */
     out.w = q->w * dq.w - q->x * dq.x - q->y * dq.y - q->z * dq.z;
     out.x = q->w * dq.x + q->x * dq.w + q->y * dq.z - q->z * dq.y;
     out.y = q->w * dq.y - q->x * dq.z + q->y * dq.w + q->z * dq.x;

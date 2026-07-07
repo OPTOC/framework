@@ -281,7 +281,7 @@
  * 完整 24 种枚举见 Middleware/utils/math/rotation.h。
  * 运行时可通过 mw_attitude_set_rotation() 覆盖此默认值。
  */
-#define BSP_IMU_ROTATION        ROTATION_YAW_270
+#define BSP_IMU_ROTATION        ROTATION_ROLL_180_YAW_270
 
 /* ============================================================
  * ESKF 配置
@@ -349,7 +349,7 @@
 #define BSP_ESKF_GRAVITY_CHI_SQUARE      6.635f
 #endif
 #ifndef BSP_ESKF_ACCEL_INPUT_IS_GRAVITY
-#define BSP_ESKF_ACCEL_INPUT_IS_GRAVITY  1
+#define BSP_ESKF_ACCEL_INPUT_IS_GRAVITY  0
 #endif
 
 /* ============================================================

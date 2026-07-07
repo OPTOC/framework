@@ -33,7 +33,9 @@ void app_mavlink_monitor_init(app_mavlink_monitor_t *mon)
         MW_LOG_E(TAG, "MAVLink serial not found");
         return;
     }
-
+    /* 设置日志等级 */
+    mw_log_set_module_level(TAG, MW_LOG_INF);
+    
     MW_LOG_I(TAG, "monitor start: protocol=MAVLink baud=%lu",
              (unsigned long)serial_manager_find_baudrate(SERIAL_PROTOCOL_MAVLINK, 0));
 }
@@ -122,7 +124,7 @@ static void app_mavlink_monitor_print(app_mavlink_monitor_t *mon, uint32_t now_m
     const char *raw = app_mavlink_monitor_raw_hex(mon, raw_hex, sizeof(raw_hex));
 
     if (hb == NULL) {
-        MW_LOG_I(TAG,
+        MW_LOG_D(TAG,
                  "rx=%lu ok=%lu v1=%lu v2=%lu hb=%lu bad_crc=%lu unsup=%lu online=%u last_msg=%lu raw=%s",
                  (unsigned long)mon->bytes_rx,
                  (unsigned long)mon->frames_ok,
@@ -138,7 +140,7 @@ static void app_mavlink_monitor_print(app_mavlink_monitor_t *mon, uint32_t now_m
         return;
     }
 
-    MW_LOG_I(TAG,
+    MW_LOG_D(TAG,
              "rx=%lu ok=%lu v1=%lu v2=%lu hb=%lu bad_crc=%lu unsup=%lu online=%u sys=%u comp=%u msg=%lu type=%u autopilot=%u mode=0x%02X status=%u raw=%s",
              (unsigned long)mon->bytes_rx,
              (unsigned long)mon->frames_ok,

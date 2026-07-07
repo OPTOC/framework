@@ -56,7 +56,7 @@ extern "C" {
 #endif
 
 #ifndef MW_LOG_MAX_MODULES
-#define MW_LOG_MAX_MODULES       16           /* 模块表容量 */
+#define MW_LOG_MAX_MODULES       50           /* 模块表容量 */
 #endif
 
 #ifndef MW_LOG_BUF_SIZE
