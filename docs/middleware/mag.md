@@ -24,7 +24,11 @@ qmc5883 后端驱动
     ↓ mag_dev 前端
 mw_mag_stm32
     ↓
+app_mag_monitor 20ms 读取 + app_mag_fusion 发布机体系磁场快照
+    ↓
 app_mag_monitor 1Hz 打印 raw/uT/body/航向/状态
+    ↓
+imuThread 读取 app_mag_fusion 快照，未过期则 Mahony 9 轴，否则退回 6 轴
 
 按键“单击后长按”
     ↓
@@ -79,7 +83,7 @@ M = | scale_x  offdiag_z offdiag_y |
 
 ## 5. APP 验证
 
-`app_mag_monitor` 挂在 `defaultTask` 10ms 循环里，内部 1000ms 节流读取一次：
+`app_mag_monitor` 挂在 `defaultTask` 10ms 循环里，内部拆成两个节拍：20ms 尝试读取一次 QMC5883 并发布 `app_mag_fusion` 快照，1000ms 节流打印一次：
 
 ```text
 [MAG] ok=12 nd=0 err=0 raw=(123,-456,789) uT=(1.03,-3.80,6.58) head_raw=285.2deg body=(0.92,-3.71,6.42) head_body=283.9deg head_tilt=281.6deg att=1 rp=(2.1,-4.0)deg rot=NONE valid=1 T=25.0C st=0x01
@@ -101,7 +105,8 @@ M = | scale_x  offdiag_z offdiag_y |
 - `valid`：磁力计校准参数是否来自一次成功校准；0 时默认直通。
 - `st`：QMC5883 状态寄存器快照。
 
-校准期间 `app_mag_cal` 独占读取磁力计，普通 `app_mag_monitor` 暂停，避免抢读同一帧数据。
+校准期间 `app_mag_cal` 独占读取磁力计，普通 `app_mag_monitor` 暂停，避免抢读同一帧数据。校准开始时 `app_mag_cal` 会调用 `app_mag_fusion_invalidate()`，使 IMU 线程停止使用旧磁场；校准结束后监控恢复读取并发布新快照。
+`app_mag_fusion_get_snapshot()` 是非阻塞接口：因为发布者在低优先级 `defaultTask`，消费者在高优先级 `imuThread`，如果读取时遇到写入中会直接返回无效，本拍退回 6 轴 Mahony，避免高优先级线程自旋等待低优先级线程。
 
 ## 6. 扩展新芯片
 

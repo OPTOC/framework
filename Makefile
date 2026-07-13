@@ -99,6 +99,7 @@ APP/app_adc.c \
 APP/app_imu.c \
 APP/app_key.c \
 APP/app_mag_cal.c \
+APP/app_mag_fusion.c \
 APP/app_mag_monitor.c \
 APP/app_crsf_monitor.c \
 APP/app_mavlink_monitor.c \

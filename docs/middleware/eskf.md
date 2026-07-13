@@ -13,7 +13,7 @@ ESKF 属于中间层软件算法库，不属于 `device/imu`。`device/imu` 只�
 ICM-42688 → mw_imu_read()
           → app_imu 应用校准参数
           → 按 BSP_IMU_ROTATION 旋转到机体系
-          ├→ mw_attitude_update() 生成 Mahony 姿态
+          ├→ mw_attitude_update9()/update() 生成 Mahony 姿态
           └→ eskf_predict() 生成 ESKF 名义状态
 ```
 

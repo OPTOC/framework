@@ -278,7 +278,7 @@ void mw_mag_set_rotation(mw_rotation_t r);
 mw_rotation_t mw_mag_get_rotation(void);
 
 /* ============================================================
- * 姿态解算服务（基于 Mahony 互补滤波，6 轴 IMU）
+ * 姿态解算服务（基于 Mahony 互补滤波，支持 6 轴 IMU / 9 轴 IMU+MAG）
  * ============================================================ */
 
 #include "attitude.h"   /* 引入 mw_attitude_* 声明，方便 APP 一处 include */

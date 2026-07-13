@@ -64,6 +64,36 @@ static void mw_attitude_cache_write_end(void)
     s_att.seq++;
 }
 
+static void mw_attitude_cache_store_from_mahony(void)
+{
+    float roll;
+    float pitch;
+    float yaw;
+    float q0;
+    float q1;
+    float q2;
+    float q3;
+
+    mahony_get_euler(&s_mahony, &roll, &pitch, &yaw);
+    mahony_get_quat (&s_mahony, &q0, &q1, &q2, &q3);
+
+    /*
+     * Mahony 更新和缓存发布分开做：
+     * - Mahony 本体只在 IMU 线程内被单线程调用，不需要锁；
+     * - roll/pitch/yaw/quaternion 发布给其它线程时必须一次性写入 seqlock 快照。
+     */
+    mw_attitude_cache_write_begin();
+    s_att.roll = roll;
+    s_att.pitch = pitch;
+    s_att.yaw = yaw;
+    s_att.q0 = q0;
+    s_att.q1 = q1;
+    s_att.q2 = q2;
+    s_att.q3 = q3;
+    s_att.fresh = true;
+    mw_attitude_cache_write_end();
+}
+
 /**
  * @brief IMU→机体坐标轴旋转
  * @note  32-bit 写对齐 → 原子，IMU 线程单写、其他线程只读无需关中断。
@@ -104,28 +134,25 @@ void mw_attitude_update(float gx_rad, float gy_rad, float gz_rad,
                         float ax_g,   float ay_g,   float az_g,
                         float dt_s)
 {
-    float roll;
-    float pitch;
-    float yaw;
-    float q0;
-    float q1;
-    float q2;
-    float q3;
-
     mahony_update_6(&s_mahony, gx_rad, gy_rad, gz_rad, ax_g, ay_g, az_g, dt_s);
-    mahony_get_euler(&s_mahony, &roll, &pitch, &yaw);
-    mahony_get_quat (&s_mahony, &q0, &q1, &q2, &q3);
+    mw_attitude_cache_store_from_mahony();
+}
 
-    mw_attitude_cache_write_begin();
-    s_att.roll = roll;
-    s_att.pitch = pitch;
-    s_att.yaw = yaw;
-    s_att.q0 = q0;
-    s_att.q1 = q1;
-    s_att.q2 = q2;
-    s_att.q3 = q3;
-    s_att.fresh = true;
-    mw_attitude_cache_write_end();
+void mw_attitude_update9(float gx_rad, float gy_rad, float gz_rad,
+                         float ax_g,   float ay_g,   float az_g,
+                         float mx_ut,  float my_ut,  float mz_ut,
+                         float dt_s)
+{
+    /*
+     * 磁力计输入必须已经完成“磁力计物理坐标系校准 -> 安装旋转到机体系”。
+     * Mahony 内部只使用磁场方向，单位用 uT 或其它线性单位都可以。
+     */
+    mahony_update_9(&s_mahony,
+                    gx_rad, gy_rad, gz_rad,
+                    ax_g, ay_g, az_g,
+                    mx_ut, my_ut, mz_ut,
+                    dt_s);
+    mw_attitude_cache_store_from_mahony();
 }
 
 void mw_attitude_update_raw(int16_t gx_raw, int16_t gy_raw, int16_t gz_raw,

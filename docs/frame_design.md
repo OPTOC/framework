@@ -130,7 +130,8 @@ framework/
 │   ├── app_imu_param.c/h             # IMU 校准参数 group（18 floats）
 │   ├── app_mag_cal.c/h               # QMC5883 磁力计校准编排（单击后长按触发）
 │   ├── app_mag_param.c/h             # 磁力计校准参数 group
-│   ├── app_mag_monitor.c/h           # QMC5883 磁力计 1Hz 监控打印
+│   ├── app_mag_monitor.c/h           # QMC5883 磁力计 20ms 采样 + 1Hz 监控打印
+│   ├── app_mag_fusion.c/h            # 磁力计机体系快照，供 Mahony 9 轴跨线程消费
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
 │   ├── app_param.c/h                 # 参数集中注册 + load_all/save_all 包装
 │   ├── app_pid_param.c/h             # PID 增益参数 group（示例）
@@ -199,11 +200,11 @@ framework/
 
 | 模块 | 形态 | 状态 | 功能 |
 |------|------|------|------|
-| `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 |
+| `app_imu` | 独立线程 250Hz | 启用 | 读 IMU → 应用校准/旋转 → 消费磁力计快照 → Mahony 9/6 轴解算 + ESKF 名义状态预测 |
 | `app_imu_cal` | 状态机 | 启用 | 长按 3s 触发陀螺 + 加速度六面校准 |
 | `app_mag_cal` | 10ms tick 内 20ms 采样 | 启用 | 单击后长按触发磁力计校准，成功后保存参数 |
 | `app_imu_param` / `app_mag_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
-| `app_mag_monitor` | 10ms tick 内 1Hz 节流 | 启用 | 读 QMC5883 磁力计 → 打印 raw/uT/cal/状态 |
+| `app_mag_monitor` | 10ms tick 内 20ms 采样 / 1Hz 打印 | 启用 | 读 QMC5883 → 发布 app_mag_fusion 快照 → 打印 raw/uT/cal/状态 |
 | `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU / 磁力计校准 |
 | `app_led` | 10ms tick | 启用 | 1Hz 状态灯心跳 |
 | `app_uart` / `app_pwm` / `app_adc` | 10ms tick | 默认关闭 | 外设演示（在 `freertos.c` 中注释） |
@@ -229,7 +230,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 
 | 线程 | 优先级 | 栈 | 周期 | 职责 |
 |------|--------|-----|------|------|
-| `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → Mahony 姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
+| `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → 读取磁力计快照 → Mahony 9/6 轴姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
 | `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计监控更新（演示应用按需启用） |
 | `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 

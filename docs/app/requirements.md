@@ -15,7 +15,8 @@ APP/
 ├── app_imu_param.c/h           # IMU 校准参数 group（18 floats，启用）
 ├── app_mag_cal.c/h             # 磁力计校准状态机：单击后长按触发（启用）
 ├── app_mag_param.c/h           # 磁力计校准参数 group（启用）
-├── app_mag_monitor.c/h         # 磁力计 1Hz 监控打印（启用）
+├── app_mag_monitor.c/h         # 磁力计 20ms 采样 + 1Hz 监控打印（启用）
+├── app_mag_fusion.c/h          # 磁力计机体系快照，供 Mahony 9 轴融合（启用）
 │
 ├── app_key.c/h                 # 按键应用：事件 → 触发 IMU 校准（启用）
 │
@@ -57,9 +58,11 @@ ICM-42688 ──mw_imu_read()──▶ app_imu(250Hz)
                                 │ 应用校准参数(app_imu_param)
                                 │ 按 BSP_IMU_ROTATION 旋转到机体系
                                 ▼
-                         ├──▶ mw_attitude_update() ──▶ Roll/Pitch/Yaw
+                         ├──▶ mw_attitude_update9()/update() ──▶ Roll/Pitch/Yaw
                          └──▶ eskf_predict() ──▶ ESKF 名义状态
-QMC5883 ──mw_mag_read()──▶ app_mag_monitor(1Hz)
+QMC5883 ──mw_mag_read()──▶ app_mag_monitor(20ms)
+                                │ 发布 app_mag_fusion 快照
+                                └──▶ imuThread(Mahony 9轴，过期退回6轴)
                                 │ 应用校准参数(app_mag_param)
                                 │ 按 BSP_MAG_ROTATION 旋转到机体系
                                 │ 读取 Mahony roll/pitch 做倾斜补偿

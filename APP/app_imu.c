@@ -12,6 +12,7 @@
 #include "debug.h"
 #include "os_task.h"   /* mw_os_delay_ms / mw_os_delay_until_ms 声明 */
 #include "app_imu_param.h"
+#include "app_mag_fusion.h"
 #include "vector3.h"
 #include <stdio.h>
 #include <string.h>
@@ -105,6 +106,61 @@ static void app_imu_eskf_pause(app_imu_t *app)
     app->eskf_active = false;
 }
 
+static bool app_imu_get_mag_for_attitude(app_imu_t *app,
+                                         uint32_t now_ms,
+                                         vector3f_t *mag_body_ut)
+{
+#if APP_IMU_MAHONY_9AXIS_ENABLED
+    app_mag_fusion_sample_t mag;
+    uint32_t age_ms;
+    float norm2;
+    bool snapshot_ready;
+
+    if (app == NULL || mag_body_ut == NULL) {
+        return false;
+    }
+
+    snapshot_ready = app_mag_fusion_get_snapshot(&mag);
+    age_ms = (mag.timestamp_ms == 0U) ? 0U : (now_ms - mag.timestamp_ms);
+    app->last_mag_age_ms = age_ms;
+
+    if (!snapshot_ready || !mag.valid) {
+        app->mag_missing++;
+        app->last_mag_used = false;
+        return false;
+    }
+
+    if (age_ms > APP_IMU_MAG_MAX_AGE_MS) {
+        app->mag_stale++;
+        app->last_mag_used = false;
+        return false;
+    }
+
+    norm2 = mag.body_ut.x * mag.body_ut.x +
+            mag.body_ut.y * mag.body_ut.y +
+            mag.body_ut.z * mag.body_ut.z;
+    if (norm2 < 1.0e-6f) {
+        app->mag_missing++;
+        app->last_mag_used = false;
+        return false;
+    }
+
+    /*
+     * 到这里的磁场已经由 defaultTask 完成校准和安装旋转，且通过 seqlock
+     * 保证三轴与时间戳一致。imuThread 可以直接作为 Mahony 9 轴观测使用。
+     */
+    *mag_body_ut = mag.body_ut;
+    app->mag_used++;
+    app->last_mag_used = true;
+    return true;
+#else
+    (void)app;
+    (void)now_ms;
+    (void)mag_body_ut;
+    return false;
+#endif
+}
+
 /* ============================================================
  * 公共 API
  * ============================================================ */
@@ -122,6 +178,11 @@ void app_imu_init(app_imu_t *app)
     app->read_ok = 0;
     app->read_nodata = 0;
     app->read_err = 0;
+    app->mag_used = 0;
+    app->mag_stale = 0;
+    app->mag_missing = 0;
+    app->last_mag_age_ms = 0;
+    app->last_mag_used = false;
     eskf_init(&app->eskf, NULL);
     app->eskf_active = false;
 
@@ -306,11 +367,21 @@ void app_imu_thread_entry(void *arg)
                 vector3_rotate(&gyro_cal, rotation);
                 vector3_rotate(&accel_cal, rotation);
 
-                mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
-                                   gyro_cal.y * MW_DEG2RAD,
-                                   gyro_cal.z * MW_DEG2RAD,
-                                   accel_cal.x, accel_cal.y, accel_cal.z,
-                                   dt_s);
+                vector3f_t mag_body_ut;
+                if (app_imu_get_mag_for_attitude(&s_app, now_ms, &mag_body_ut)) {
+                    mw_attitude_update9(gyro_cal.x * MW_DEG2RAD,
+                                        gyro_cal.y * MW_DEG2RAD,
+                                        gyro_cal.z * MW_DEG2RAD,
+                                        accel_cal.x, accel_cal.y, accel_cal.z,
+                                        mag_body_ut.x, mag_body_ut.y, mag_body_ut.z,
+                                        dt_s);
+                } else {
+                    mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
+                                       gyro_cal.y * MW_DEG2RAD,
+                                       gyro_cal.z * MW_DEG2RAD,
+                                       accel_cal.x, accel_cal.y, accel_cal.z,
+                                       dt_s);
+                }
 
                 /* ESKF 复用同一份已校准、已旋转 IMU 数据，保持与姿态解算输入一致。 */
                 app_imu_eskf_predict(&s_app, &gyro_cal, &accel_cal, dt_s);
@@ -370,7 +441,7 @@ void app_imu_thread_entry(void *arg)
             const app_imu_calib_t *calib = app_imu_param_get();
             vector3f_t gyro_cal, accel_cal;
 
-            app_imu_apply_calibration(calib, &raw, &gyro_cal, &accel_cal);
+            app_imu_apply_calibration(calib, &last_raw, &gyro_cal, &accel_cal);
 
             /* 校准在 IMU 物理坐标系中完成；姿态解算前再旋转到机体系。 */
             mw_rotation_t rotation = mw_attitude_get_rotation();
@@ -381,13 +452,19 @@ void app_imu_thread_entry(void *arg)
                      "t=%lu G(%6.1f,%6.1f,%6.1f)dps"
                      " A(%5.2f,%5.2f,%5.2f)g T=%5.1fC"
                      " | R=%6.1f P=%6.1f Y=%6.1f deg"
-                     " | ok=%lu nd=%lu err=%lu",
+                     " | ok=%lu nd=%lu err=%lu"
+                     " | mag9=%u age=%lums used=%lu stale=%lu miss=%lu",
                      (unsigned long)last_raw.timestamp_ms,
                      gyro_cal.x, gyro_cal.y, gyro_cal.z, accel_cal.x, accel_cal.y, accel_cal.z, t,
                      roll_d, pitch_d, yaw_d,
                      (unsigned long)s_app.read_ok,
                      (unsigned long)s_app.read_nodata,
-                     (unsigned long)s_app.read_err);
+                     (unsigned long)s_app.read_err,
+                     (unsigned)(s_app.last_mag_used ? 1U : 0U),
+                     (unsigned long)s_app.last_mag_age_ms,
+                     (unsigned long)s_app.mag_used,
+                     (unsigned long)s_app.mag_stale,
+                     (unsigned long)s_app.mag_missing);
 
             app_imu_eskf_print(&s_app);
             s_app.last_print_ms = now_ms;

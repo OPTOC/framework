@@ -20,8 +20,8 @@ BSP Layer        ← 板级抽象层（句柄式驱动 + board/ 板级实例，�
 
 | 层 | 目录 | 已实现核心 |
 |----|------|-----------|
-| APP | `APP/` | IMU 250Hz 姿态/状态估计线程、磁力计 1Hz 监控、IMU 六面校准、参数持久化、按键、LED/UART/PWM/ADC 演示 |
-| Middleware | `Middleware/` | mw.h 接口 + platform 适配；ICM-42688 驱动 + imu_dev；QMC5883 驱动 + mag_dev；Mahony 姿态；algorithm/eskf；param 双扇区乒乓；校准/向量/CRC/日志；mw_os 任务封装 |
+| APP | `APP/` | IMU 250Hz 姿态/状态估计线程、磁力计 20ms 融合快照 + 1Hz 监控、IMU 六面校准、参数持久化、按键、LED/UART/PWM/ADC 演示 |
+| Middleware | `Middleware/` | mw.h 接口 + platform 适配；ICM-42688 驱动 + imu_dev；QMC5883 驱动 + mag_dev；Mahony 6/9 轴姿态；algorithm/eskf；param 双扇区乒乓；校准/向量/CRC/日志；mw_os 任务封装 |
 | BSP | `BSP/` | GPIO/UART/PWM/ADC/I2C/SPI/Flash 句柄式驱动 + 板级实例 |
 | 芯片库/RTOS | `Core/` `Drivers/` `Middlewares/` | HAL、FreeRTOS(CMSIS-RTOS v2)、USB CDC |
 

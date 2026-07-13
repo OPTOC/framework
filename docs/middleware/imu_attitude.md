@@ -82,6 +82,10 @@ void mw_attitude_update_raw(int16_t gx,int16_t gy,int16_t gz,
                             uint16_t fs_gyro, uint16_t fs_accel, float dt_s);
 /* 喂物理量（rad/s + g） */
 void mw_attitude_update(float gx,float gy,float gz, float ax,float ay,float az, float dt_s);
+/* 喂物理量（rad/s + g + 机体系磁场），磁场已由 APP 完成校准和安装旋转 */
+void mw_attitude_update9(float gx,float gy,float gz,
+                         float ax,float ay,float az,
+                         float mx,float my,float mz, float dt_s);
 
 void mw_attitude_get_euler(float *roll,float *pitch,float *yaw);       /* 弧度 */
 void mw_attitude_get_euler_deg(float *roll,float *pitch,float *yaw);   /* 度 */
@@ -91,6 +95,8 @@ bool mw_attitude_is_initialized(void);
 ```
 
 **线程模型**：单生产者（IMU 250Hz 线程）写、多消费者读。单个 32 位 float 在 ARM M4 上读写原子，但 roll/pitch/yaw/quaternion 是多字段组合，跨线程读取应优先使用 `mw_attitude_get_snapshot()`；内部用 seqlock 序号校验，避免读到半新半旧的姿态。
+9 轴磁力计数据不在 `imuThread` 内直接读 I2C，而是由 `defaultTask` 的 `app_mag_monitor` 完成读取、校准和安装旋转后发布到 `app_mag_fusion` 快照；`imuThread` 只消费未过期快照，快照无效或过期时自动退回 6 轴更新。
+注意 `app_mag_fusion` 的发布者优先级低于消费者，因此快照读取是非阻塞的；这与姿态缓存“高优先级写、低优先级读”的 seqlock 自旋模型不同。
 
 **安装方向**：`BSP_IMU_ROTATION`（`bsp_board_conf.h`）配置，更新时对 6 个原始分量调用 `vector3_rotate()` 重映射到机体系。24 种旋转定义在 `math/rotation.h`，由 `vector3.c` 实现。
 
@@ -116,6 +122,7 @@ void mahony_get_euler(const mahony_t *m, float *roll,float *pitch,float *yaw);
 ```
 
 **6 轴算法**：加速度归一化（失重时跳过修正，仅陀螺积分）→ 由四元数推估重力方向 → 加速度与估计的叉积得误差 → 比例(Kp)+积分(Ki)修正陀螺 → 四元数一阶积分 → 归一化（Quake III 快速倒数平方根）。
+**9 轴算法**：在 6 轴重力修正基础上叠加磁力计方向修正 yaw；当前工程的加速度约定是静止平放 `[0,0,-1]`，因此 `mahony_update_9()` 的重力误差方向与 `mahony_update_6()` 保持一致。
 
 > 参考：Mahony et al., *Nonlinear Complementary Filters on SO(3)*, IEEE TAC 2008。
 
@@ -129,10 +136,20 @@ if (mw_imu_read(imu, &d) == APP_OK) {
     /* 应用校准（app_imu_apply_calibration） → gyro_cal/accel_cal */
     vector3_rotate(&gyro_cal, mw_attitude_get_rotation());
     vector3_rotate(&accel_cal, mw_attitude_get_rotation());
-    mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
-                       gyro_cal.y * MW_DEG2RAD,
-                       gyro_cal.z * MW_DEG2RAD,
-                       accel_cal.x, accel_cal.y, accel_cal.z, 0.004f);
+    if (app_mag_fusion_get_snapshot(&mag) &&
+        (now - mag.timestamp_ms) <= APP_IMU_MAG_MAX_AGE_MS) {
+        mw_attitude_update9(gyro_cal.x * MW_DEG2RAD,
+                            gyro_cal.y * MW_DEG2RAD,
+                            gyro_cal.z * MW_DEG2RAD,
+                            accel_cal.x, accel_cal.y, accel_cal.z,
+                            mag.body_ut.x, mag.body_ut.y, mag.body_ut.z,
+                            0.004f);
+    } else {
+        mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
+                           gyro_cal.y * MW_DEG2RAD,
+                           gyro_cal.z * MW_DEG2RAD,
+                           accel_cal.x, accel_cal.y, accel_cal.z, 0.004f);
+    }
     float r,p,y; mw_attitude_get_euler_deg(&r,&p,&y);
 }
 /* APP_NO_DATA：正常跳过；APP_ERR：累计错误计数用于诊断 */

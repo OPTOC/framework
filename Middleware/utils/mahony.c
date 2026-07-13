@@ -137,7 +137,7 @@ void mahony_update_9(mahony_t *m,
 
     float q0 = m->q0, q1 = m->q1, q2 = m->q2, q3 = m->q3;
     float recip_norm;
-    float hx, hy, hz, bx, bz;
+    float hx, hy, bx, bz;
     float wx, wy, wz;
     float ex = 0.0f, ey = 0.0f, ez = 0.0f;
 
@@ -145,9 +145,14 @@ void mahony_update_9(mahony_t *m,
     recip_norm = inv_sqrt_safe(ax * ax + ay * ay + az * az);
     if (recip_norm > 0.0f) {
         ax *= recip_norm; ay *= recip_norm; az *= recip_norm;
-        float vx = 2.0f * (q1 * q3 - q0 * q2);
-        float vy = 2.0f * (q0 * q1 + q2 * q3);
-        float vz = q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3;
+
+        /*
+         * 与 mahony_update_6() 保持同一重力约定：静止平放时加速度方向为 [0,0,-1]。
+         * 9 轴只是在此基础上额外叠加磁力计 yaw 修正，不能改变 roll/pitch 的误差方向。
+         */
+        float vx = -2.0f * (q1 * q3 - q0 * q2);
+        float vy = -2.0f * (q0 * q1 + q2 * q3);
+        float vz = -(q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3);
         ex = ay * vz - az * vy;
         ey = az * vx - ax * vz;
         ez = ax * vy - ay * vx;

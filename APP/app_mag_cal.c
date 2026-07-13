@@ -4,6 +4,7 @@
  */
 #include "app_mag_cal.h"
 
+#include "app_mag_fusion.h"
 #include "debug.h"
 #include <string.h>
 
@@ -275,6 +276,7 @@ void app_mag_cal_start(app_mag_cal_t *cal, uint32_t now_ms)
     cal->last_read_ms = now_ms;
     cal->last_print_ms = now_ms;
     memset(&cal->result, 0, sizeof(cal->result));
+    app_mag_fusion_invalidate(now_ms);
 
     mag_cal_start(&cal->cal);
     MW_LOG_I(TAG, "calibration started, rotate device through all directions");
@@ -283,11 +285,16 @@ void app_mag_cal_start(app_mag_cal_t *cal, uint32_t now_ms)
 
 void app_mag_cal_cancel(app_mag_cal_t *cal)
 {
+    uint32_t now_ms;
+
     if (cal == NULL) {
         return;
     }
+
+    now_ms = (uint32_t)mw_time_get_ms();
     mag_cal_reset(&cal->cal);
-    app_mag_cal_set_state(cal, APP_MAG_CAL_STATE_IDLE, (uint32_t)mw_time_get_ms());
+    app_mag_fusion_invalidate(now_ms);
+    app_mag_cal_set_state(cal, APP_MAG_CAL_STATE_IDLE, now_ms);
 }
 
 bool app_mag_cal_is_running(const app_mag_cal_t *cal)

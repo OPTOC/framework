@@ -4,7 +4,7 @@
  * @details
  *  - 算法来源：Mahony et al. "Nonlinear Complementary Filters on the Special
  *    Orthogonal Group" (IEEE Trans. Automatic Control, 2008)。
- *  - 6 轴版本：陀螺仪 + 加速度计。可选磁力计扩展在 attitude 层做。
+ *  - 支持 6 轴（陀螺仪 + 加速度计）和 9 轴（额外叠加磁力计 yaw 修正）。
  *  - 输出单位：四元数（机体→地球），欧拉角 roll/pitch/yaw（rad，可选 °）。
  *  - 100% 平台无关：仅依赖 <math.h> 与 <stdint.h>，可单元测试。
  *  - 位置：middleware/utils/（utils 模块不得依赖 BSP/OS，符合 requirements.md §四）。

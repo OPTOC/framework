@@ -52,7 +52,7 @@ bool eskf_data_prepare_imu(eskf_t *eskf,
     out->dt_s = (sample->dt_s > 0.0f) ? sample->dt_s : ESKF_DEFAULT_DT_S;
     out->gyro_body_rad_s = vec3_sub(sample->gyro_rad_s, eskf->state.gyro_bias_rad_s);
 
-    /* 当前工程 Mahony 输入静止水平时约为 +Z 1g，ESKF 内部按惯导比力约定使用 -Z g。 */
+    /* Mahony 输入表示加速度计测得的重力方向；ESKF 预测内部使用惯导比力约定，因此这里按配置取反。 */
     if (eskf->cfg.accel_input_is_gravity) {
         out->accel_body_mps2 = vec3_scaled(sample->accel_g, -ESKF_GRAVITY_MSS);
     } else {

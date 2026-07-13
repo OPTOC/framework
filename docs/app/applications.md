@@ -15,7 +15,7 @@
 | 按键 | `app_key` | `defaultTask` | 10ms | ✅ 启用 |
 | 磁力计校准 | `app_mag_cal` | `defaultTask` | 20ms 采样 / 1Hz 进度 | ✅ 启用 |
 | 磁力计参数 | `app_mag_param` | — | — | ✅ 启用 |
-| 磁力计监控 | `app_mag_monitor` | `defaultTask` | 1Hz | ✅ 启用 |
+| 磁力计监控/融合快照 | `app_mag_monitor` + `app_mag_fusion` | `defaultTask` / `imuThread` | 20ms 采样 / 1Hz 打印 | ✅ 启用 |
 | LED 心跳 | `app_led` | `defaultTask` | 1Hz | ✅ 启用 |
 | 参数集中管理 | `app_param` / `app_pid_param` | `main()` 加载 | — | ✅ 启用 |
 | 非阻塞日志 drain | `mw_log_port_task` | `logTask` | 按需 | ✅ 启用 |
@@ -29,7 +29,7 @@
 
 ## 2. IMU 姿态/状态估计线程（`app_imu`）
 
-独立高优先级线程，250Hz 绝对节拍读 IMU → 应用校准/旋转 → Mahony 解算 + ESKF 名义状态预测 → 1Hz 节流打印监控。
+独立高优先级线程，250Hz 绝对节拍读 IMU → 应用校准/旋转 → 读取 `app_mag_fusion` 快照 → Mahony 9 轴/6 轴自适应解算 + ESKF 名义状态预测 → 1Hz 节流打印监控。
 
 ```c
 void app_imu_init(app_imu_t *app);          /* 取 IMU 句柄、初始化校准管理器 */
@@ -55,11 +55,14 @@ for (;;) {
             app_imu_apply_calibration(calib, &d, &gyro_cal, &accel_cal);
             vector3_rotate(&gyro_cal, mw_attitude_get_rotation());
             vector3_rotate(&accel_cal, mw_attitude_get_rotation());
-            mw_attitude_update(gyro_cal.x * MW_DEG2RAD,
-                               gyro_cal.y * MW_DEG2RAD,
-                               gyro_cal.z * MW_DEG2RAD,
-                               accel_cal.x, accel_cal.y, accel_cal.z,
-                               dt);                                  /* Mahony */
+            if (app_mag_fusion_get_snapshot(&mag) &&
+                (now - mag.timestamp_ms) <= APP_IMU_MAG_MAX_AGE_MS) {
+                mw_attitude_update9(gx, gy, gz, ax, ay, az,
+                                    mag.body_ut.x, mag.body_ut.y, mag.body_ut.z,
+                                    dt);                              /* Mahony 9轴 */
+            } else {
+                mw_attitude_update(gx, gy, gz, ax, ay, az, dt);       /* Mahony 6轴 */
+            }
             eskf_predict(&eskf, &eskf_sample);                        /* ESKF */
         }
     } /* APP_NO_DATA 跳过；APP_ERR 计数 */
@@ -121,9 +124,9 @@ void app_led_set/toggle(...);
 
 ---
 
-## 6. 磁力计监控（`app_mag_monitor`）
+## 6. 磁力计监控与融合快照（`app_mag_monitor` / `app_mag_fusion`）
 
-默认读取 I2C1(PB8/PB9) 上的 QMC5883，通过 `mw_mag_read()` 每 1 秒打印一次原始值、传感器坐标系 uT、机体系 uT、平放航向、基于 Mahony roll/pitch 的倾斜补偿航向、温度和状态寄存器。
+默认读取 I2C1(PB8/PB9) 上的 QMC5883。`app_mag_monitor` 在 `defaultTask` 中每 20ms 尝试读取一次新磁场，应用 `app_mag_param` 校准并按 `BSP_MAG_ROTATION` 转到机体系后发布到 `app_mag_fusion`；日志仍按 1Hz 打印原始值、传感器坐标系 uT、机体系 uT、平放航向、基于 Mahony roll/pitch 的倾斜补偿航向、温度和状态寄存器。
 
 ```c
 void app_mag_monitor_init(app_mag_monitor_t *mon);
@@ -131,6 +134,7 @@ void app_mag_monitor_update(app_mag_monitor_t *mon);
 ```
 
 磁力计校准由 `app_mag_cal` 编排：按键“单击后长按”启动，运行时每 20ms 读取一帧磁力计数据送入 `mag_calibrator`，1Hz 打印进度，成功后写入 `app_mag_param` 并保存到 Flash。校准参数在磁力计物理坐标系内生效，正常输出时再按 `BSP_MAG_ROTATION` 旋转到机体系。校准期间普通监控暂停，避免抢读同一颗 QMC5883。
+校准开始时会主动让 `app_mag_fusion` 快照失效；`imuThread` 发现快照无效或超过 `APP_IMU_MAG_MAX_AGE_MS` 后自动退回 6 轴 Mahony，避免使用陈旧磁场修正 yaw。
 
 详见 [`../middleware/mag.md`](../middleware/mag.md)。
 
@@ -156,7 +160,7 @@ main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init(
 
 freertos.c 线程：
   imuThread (AboveNormal, 4KB, 4ms)  : app_imu_thread_entry
-  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update
+  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update + app_mag_fusion publish
   logTask (Low, 1KB)                 : mw_log_port_task（日志 drain）
 ```
 

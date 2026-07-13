@@ -175,6 +175,9 @@ void mw_attitude_update_raw(int16_t gx,int16_t gy,int16_t gz,
                             int16_t ax,int16_t ay,int16_t az,
                             uint16_t fs_gyro, uint16_t fs_accel, float dt_s);
 void mw_attitude_update(float gx,float gy,float gz, float ax,float ay,float az, float dt_s);
+void mw_attitude_update9(float gx,float gy,float gz,
+                         float ax,float ay,float az,
+                         float mx,float my,float mz, float dt_s);
 void mw_attitude_get_euler(float *roll, float *pitch, float *yaw);          // 弧度
 void mw_attitude_get_euler_deg(float *roll, float *pitch, float *yaw);      // 度
 void mw_attitude_get_quat(float *q0, float *q1, float *q2, float *q3);
@@ -328,6 +331,10 @@ void app_mag_cal_update(app_mag_cal_t *cal);
 void app_mag_cal_start(app_mag_cal_t *cal, uint32_t now_ms);
 void app_mag_monitor_init(app_mag_monitor_t *mon);
 void app_mag_monitor_update(app_mag_monitor_t *mon);
+void app_mag_fusion_init(void);
+void app_mag_fusion_publish(const vector3f_t *body_ut, uint32_t timestamp_ms);
+void app_mag_fusion_invalidate(uint32_t timestamp_ms);
+bool app_mag_fusion_get_snapshot(app_mag_fusion_sample_t *out);
 
 /* 按键 */
 void app_key_init(app_key_t *k);

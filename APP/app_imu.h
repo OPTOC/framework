@@ -36,6 +36,14 @@
 #define APP_IMU_PRINT_PERIOD_MS    1000   /* 1Hz 监控打印（线程内自行节流）*/
 #define APP_IMU_CAL_ENABLED       1      /* 启用 IMU 校准 */
 
+#ifndef APP_IMU_MAHONY_9AXIS_ENABLED
+#define APP_IMU_MAHONY_9AXIS_ENABLED  1   /* 有有效磁力计快照时启用 Mahony 9 轴修正 */
+#endif
+
+#ifndef APP_IMU_MAG_MAX_AGE_MS
+#define APP_IMU_MAG_MAX_AGE_MS      120U /* 超过该时间未更新磁场则退回 6 轴，避免用陈旧 yaw 观测 */
+#endif
+
 /* ICM-42688-P 当前默认配置（与 icm42688.c 默认 cfg 对应）*/
 #define APP_IMU_GYRO_FS_DPS        2000
 #define APP_IMU_ACCEL_FS_G         16
@@ -53,6 +61,11 @@ typedef struct {
     uint32_t       read_ok;         /* 成功读到新样本的次数 */
     uint32_t       read_nodata;     /* FIFO 本拍无新样本的次数（正常，非错误）*/
     uint32_t       read_err;        /* 真实错误次数（SPI 失败 / FIFO 包头损坏）*/
+    uint32_t       mag_used;        /* 使用磁力计快照执行 9 轴更新的次数 */
+    uint32_t       mag_stale;       /* 磁力计快照过期导致退回 6 轴的次数 */
+    uint32_t       mag_missing;     /* 磁力计快照无效/未发布导致退回 6 轴的次数 */
+    uint32_t       last_mag_age_ms; /* 最近一次融合检查时磁场快照年龄 */
+    bool           last_mag_used;   /* 最近一次姿态更新是否走 9 轴 */
 
     /* 中间层 ESKF 算法实例，当前仅由校准/旋转后的 IMU 数据驱动。 */
     eskf_t         eskf;            /* 名义状态 + 15 维误差协方差 */

@@ -10,6 +10,7 @@
 
 typedef struct {
     mw_mag_dev_t mag;          /* Middleware 磁力计句柄 */
+    uint32_t last_read_ms;     /* 上次读取并尝试发布融合快照的时间 */
     uint32_t last_print_ms;    /* 上次打印时间 */
     uint32_t read_ok;          /* 成功读取次数 */
     uint32_t read_nodata;      /* 暂无新数据次数 */

@@ -5,6 +5,7 @@
 #include "app_mag_monitor.h"
 
 #include "app_mag_cal.h"
+#include "app_mag_fusion.h"
 #include "app_mag_param.h"
 #include "debug.h"
 
@@ -12,6 +13,7 @@
 
 #define TAG "MAG"
 
+#define APP_MAG_READ_PERIOD_MS     20U
 #define APP_MAG_PRINT_PERIOD_MS  1000U
 #define APP_MAG_PI               3.14159265358979323846f
 
@@ -77,8 +79,9 @@ static float app_mag_monitor_heading_tilt_deg(const vector3f_t *mag_body,
 }
 
 /*
- * 当前监控 APP 面向接线和驱动验证，打印频率固定为 1Hz。
- * 芯片自身仍按 board 配置的 ODR 采样，这里只是降低日志量和 defaultTask 负载。
+ * 当前监控 APP 有两个节拍：
+ * - 20ms 读取磁力计并发布 app_mag_fusion 快照，用于 Mahony 9 轴融合；
+ * - 1000ms 打印一次日志，避免调试输出影响 defaultTask 周期。
  */
 
 void app_mag_monitor_init(app_mag_monitor_t *mon)
@@ -88,14 +91,17 @@ void app_mag_monitor_init(app_mag_monitor_t *mon)
     }
 
     mon->mag = mw_get_mag();
-    mon->last_print_ms = (uint32_t)mw_time_get_ms();
+    mon->last_read_ms = (uint32_t)mw_time_get_ms();
+    mon->last_print_ms = mon->last_read_ms;
     mon->read_ok = 0U;
     mon->read_nodata = 0U;
     mon->read_err = 0U;
     mon->has_data = 0U;
     mon->initialized = 1U;
+    app_mag_fusion_init();
 
     if (mon->mag == NULL) {
+        app_mag_fusion_invalidate((uint32_t)mw_time_get_ms());
         MW_LOG_E(TAG, "mag device not found");
         return;
     }
@@ -179,31 +185,46 @@ void app_mag_monitor_update(app_mag_monitor_t *mon)
     uint32_t now_ms;
     mag_data_t data;
     app_ret_t ret;
+    const app_mag_calib_t *calib;
+    vector3f_t body_ut;
 
     if (mon == NULL || mon->initialized == 0U || mon->mag == NULL) {
         return;
     }
 
     now_ms = (uint32_t)mw_time_get_ms();
-    if ((now_ms - mon->last_print_ms) < APP_MAG_PRINT_PERIOD_MS) {
-        return;
-    }
-    mon->last_print_ms = now_ms;
 
-    /*
-     * 采用“到打印周期再读一次”的轻量轮询方式：
-     * 对 QMC5883 这类低速传感器足够验证功能，也不会影响 IMU/串口等更高频任务。
-     */
-    ret = mw_mag_read(mon->mag, &data);
-    if (ret == APP_OK) {
-        mon->last_data = data;
-        mon->has_data = 1U;
-        mon->read_ok++;
-    } else if (ret == APP_NO_DATA) {
-        mon->read_nodata++;
-    } else {
-        mon->read_err++;
+    if ((now_ms - mon->last_read_ms) >= APP_MAG_READ_PERIOD_MS) {
+        mon->last_read_ms = now_ms;
+
+        /*
+         * 读取频率和打印频率分离：
+         * - 20ms 读取用于给 Mahony 9 轴融合提供较新的磁场；
+         * - 1Hz 打印只用于观察，不限制融合输入频率。
+         */
+        ret = mw_mag_read(mon->mag, &data);
+        if (ret == APP_OK) {
+            mon->last_data = data;
+            mon->has_data = 1U;
+            mon->read_ok++;
+
+            /*
+             * 融合快照发布的是“已校准 + 已旋转到机体系”的磁场。
+             * imuThread 只消费该快照，不接触 I2C 和 Flash 参数，避免跨线程读到
+             * 参数半更新或在高优先级线程里阻塞总线。
+             */
+            calib = app_mag_param_get();
+            app_mag_apply_calibration(calib, &data, &body_ut);
+            app_mag_fusion_publish(&body_ut, data.timestamp_ms);
+        } else if (ret == APP_NO_DATA) {
+            mon->read_nodata++;
+        } else {
+            mon->read_err++;
+        }
     }
 
-    app_mag_monitor_print(mon);
+    if ((now_ms - mon->last_print_ms) >= APP_MAG_PRINT_PERIOD_MS) {
+        mon->last_print_ms = now_ms;
+        app_mag_monitor_print(mon);
+    }
 }

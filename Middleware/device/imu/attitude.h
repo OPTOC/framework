@@ -90,6 +90,16 @@ void mw_attitude_update(float gx_rad, float gy_rad, float gz_rad,
                         float dt_s);
 
 /**
+ * @brief 喂入物理量并执行 9 轴姿态解算（陀螺 rad/s + 加速度 g + 机体系磁场）
+ * @details 磁场应由 APP 先完成磁力计校准和 BSP_MAG_ROTATION 旋转。
+ *          本接口不读取 I2C，也不访问磁力计参数，只做纯姿态融合和快照发布。
+ */
+void mw_attitude_update9(float gx_rad, float gy_rad, float gz_rad,
+                         float ax_g,   float ay_g,   float az_g,
+                         float mx_ut,  float my_ut,  float mz_ut,
+                         float dt_s);
+
+/**
  * @brief 获取最新欧拉角（**弧度**）
  * @param roll  [out] 横滚（绕 X）可为 NULL
  * @param pitch [out] 俯仰（绕 Y）可为 NULL
