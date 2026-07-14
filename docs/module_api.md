@@ -296,6 +296,24 @@ void vector3_rotate(vector3f_t *v, mw_rotation_t r);
 uint32_t mw_crc32(const void *data, size_t len);
 ```
 
+### 2.10 GPS 前端与串口协议接收（`gps_dev.h` / `serial_manager.h`）
+
+```c
+/* GPS/GNSS 前端（前后端分离：NMEA/UBX 后端 → 协议无关 gps_state_t） */
+void               gps_dev_init(gps_dev_t *gps, gps_protocol_t protocol);   // AUTO/NMEA/UBLOX
+gps_frame_result_t gps_dev_process_byte(gps_dev_t *gps, uint8_t byte, uint32_t now_ms);
+const gps_state_t *gps_dev_get_state(const gps_dev_t *gps);
+bool               gps_dev_has_link(const gps_dev_t *gps, uint32_t now_ms, uint32_t timeout_ms);
+bool               gps_dev_has_fix (const gps_dev_t *gps, uint32_t now_ms, uint32_t timeout_ms);
+const char        *gps_protocol_name(gps_protocol_t p);   const char *gps_fix_type_name(gps_fix_type_t t);
+
+/* 串口协议表：按协议号查找已注册串口/波特率（Serial0..3 映射见 bsp_board_conf.h） */
+mw_dev_t mw_uart_find_serial(serial_protocol_t protocol, uint8_t instance);
+uint32_t serial_manager_find_baudrate(serial_protocol_t protocol, uint8_t instance);
+```
+
+`gps_state_t` 采用整数定点：经纬度 deg×1e7、海拔 mm、速度 cm/s、航向 centi-degree。MAVLink/CRSF 接收后端见 `mavlink_receiver.h` / `elrs_receiver.h`。详见 [`middleware/gps.md`](middleware/gps.md)。
+
 ---
 
 ## 三、APP 层 API
@@ -336,6 +354,11 @@ void app_mag_fusion_publish(const vector3f_t *body_ut, uint32_t timestamp_ms);
 void app_mag_fusion_invalidate(uint32_t timestamp_ms);
 bool app_mag_fusion_get_snapshot(app_mag_fusion_sample_t *out);
 
+/* 串口协议接收验证（init + update；1Hz 打印统计与原始快照） */
+void app_gps_monitor_init(app_gps_monitor_t *mon);       void app_gps_monitor_update(app_gps_monitor_t *mon);
+void app_mavlink_monitor_init(app_mavlink_monitor_t *mon); void app_mavlink_monitor_update(app_mavlink_monitor_t *mon);
+void app_crsf_monitor_init(app_crsf_monitor_t *mon);     void app_crsf_monitor_update(app_crsf_monitor_t *mon);
+
 /* 按键 */
 void app_key_init(app_key_t *k);
 void app_key_update(app_key_t *k);                     // 10ms tick
@@ -364,10 +387,10 @@ void  app_mixer_write(uint16_t *motors, float out[4]);
 void  app_attitude_update(float thr, float roll, float pitch, float yaw);
 
 /* 传感器扩展 */
-int   baro_read_pressure(...);    int mag_read(...);    int gps_get_data(...);
+int   baro_read_pressure(...);    // GPS 接收侧已由 gps_dev_* 提供（见 §2.10），此处指导航消费接口
 
 /* 通信协议 */
-bsp_ret_t msp_register_cmd(...);  void mavlink_send(...);
+bsp_ret_t msp_register_cmd(...);  void mavlink_send(...);   // MAVLink/CRSF 目前仅接收解析，发送侧待建
 
 /* OS 封装扩展 */
 os_sem_*, os_mutex_*, os_queue_*, os_timer_*   // 当前仅 mw_os_task / 延时

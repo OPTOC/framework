@@ -34,6 +34,7 @@
 #include "app_mag_cal.h"
 #include "app_mag_monitor.h"
 #include "app_mavlink_monitor.h"
+#include "app_gps_monitor.h"
 #include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
 /* app_param_test 暂不使用（IMU 校准已接管按键事件）：
  *   - 短按 -> IMU accel 校准 "确认面"
@@ -67,6 +68,7 @@ static app_key_t key_ctrl;
 static app_mag_cal_t mag_cal;
 static app_mag_monitor_t mag_monitor;
 static app_mavlink_monitor_t mavlink_monitor;
+static app_gps_monitor_t gps_monitor;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
 
 /* USER CODE END Variables */
@@ -193,6 +195,9 @@ void StartDefaultTask(void *argument)
   /* 初始化 MAVLink 接收验证应用：默认读取 UART6(Serial2, MAVLink, 460800)。 */
   app_mavlink_monitor_init(&mavlink_monitor);
 
+  /* 初始化 GPS 接收验证应用：默认读取 UART5(Serial3, GPS, 115200)，协议支持 AUTO/NMEA/UBLOX。 */
+  app_gps_monitor_init(&gps_monitor);
+
   /* 初始化磁力计验证应用：默认读取 I2C1 上的 QMC5883，并 1Hz 打印。 */
   app_mag_monitor_init(&mag_monitor);
 
@@ -224,6 +229,9 @@ void StartDefaultTask(void *argument)
 
     /* 轮询 MAVLink 字节流并 1Hz 打印解析结果。 */
     app_mavlink_monitor_update(&mavlink_monitor);
+
+    /* 轮询 GPS 字节流并 1Hz 打印 NMEA/UBLOX 解析状态。 */
+    app_gps_monitor_update(&gps_monitor);
 
     /* 磁力计校准运行期间独占读取磁力计，避免监控 APP 抢读同一帧数据。 */
     app_mag_cal_update(&mag_cal);

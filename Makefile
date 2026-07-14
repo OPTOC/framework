@@ -78,6 +78,9 @@ Middleware/device/mag/qmc5883.c \
 Middleware/device/serial/serial_manager.c \
 Middleware/device/rc/elrs_receiver.c \
 Middleware/device/mavlink/mavlink_receiver.c \
+Middleware/device/gps/gps_dev.c \
+Middleware/device/gps/gps_nmea.c \
+Middleware/device/gps/gps_ublox.c \
 Middleware/storage/param.c \
 Middleware/utils/mahony.c \
 Middleware/utils/debug.c \
@@ -103,6 +106,7 @@ APP/app_mag_fusion.c \
 APP/app_mag_monitor.c \
 APP/app_crsf_monitor.c \
 APP/app_mavlink_monitor.c \
+APP/app_gps_monitor.c \
 APP/app_imu_param.c \
 APP/app_mag_param.c \
 APP/app_imu_cal.c \
@@ -229,6 +233,7 @@ C_INCLUDES =  \
 -IMiddleware/device/serial \
 -IMiddleware/device/rc \
 -IMiddleware/device/mavlink \
+-IMiddleware/device/gps \
 -IMiddlewares/Third_Party/MAVLink/c_library_v2 \
 -IMiddleware/storage \
 -IMiddleware/utils \

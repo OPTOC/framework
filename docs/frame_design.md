@@ -94,6 +94,16 @@ framework/
 │   │   ├── mag/
 │   │   │   ├── mag_dev.h             # 统一磁力计抽象接口（三态返回码）
 │   │   │   └── qmc5883.c/h           # QMC5883 I2C 磁力计后端驱动
+│   │   ├── gps/
+│   │   │   ├── gps_dev.c/h           # GPS/GNSS 统一前端 + 协议无关定位状态 gps_state_t
+│   │   │   ├── gps_nmea.c/h          # NMEA 文本后端（GGA/RMC）
+│   │   │   └── gps_ublox.c/h         # u-blox UBX 二进制后端（NAV-PVT/POSLLH/VELNED/SOL）
+│   │   ├── serial/
+│   │   │   └── serial_manager.c/h    # 串口协议表（Serial0..3 → 外设/协议/波特率映射）
+│   │   ├── rc/
+│   │   │   └── elrs_receiver.c/h     # CRSF/ELRS 接收机帧解析
+│   │   ├── mavlink/
+│   │   │   └── mavlink_receiver.c/h  # MAVLink v1/v2 帧接收 + CRC 校验
 │   │   └── button/
 │   │       └── button.c/h            # 按键状态机（按下/释放/单击/双击/长按/单击后长按）
 │   ├── algorithm/
@@ -132,6 +142,9 @@ framework/
 │   ├── app_mag_param.c/h             # 磁力计校准参数 group
 │   ├── app_mag_monitor.c/h           # QMC5883 磁力计 20ms 采样 + 1Hz 监控打印
 │   ├── app_mag_fusion.c/h            # 磁力计机体系快照，供 Mahony 9 轴跨线程消费
+│   ├── app_gps_monitor.c/h           # GPS 串口接收验证（Serial3/UART5，1Hz 打印，启用）
+│   ├── app_mavlink_monitor.c/h       # MAVLink 串口接收验证（Serial2/UART6，1Hz 打印，启用）
+│   ├── app_crsf_monitor.c/h          # CRSF/ELRS 接收机验证（按需挂 Serial，代码在库）
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
 │   ├── app_param.c/h                 # 参数集中注册 + load_all/save_all 包装
 │   ├── app_pid_param.c/h             # PID 增益参数 group（示例）
@@ -205,6 +218,9 @@ framework/
 | `app_mag_cal` | 10ms tick 内 20ms 采样 | 启用 | 单击后长按触发磁力计校准，成功后保存参数 |
 | `app_imu_param` / `app_mag_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
 | `app_mag_monitor` | 10ms tick 内 20ms 采样 / 1Hz 打印 | 启用 | 读 QMC5883 → 发布 app_mag_fusion 快照 → 打印 raw/uT/cal/状态 |
+| `app_gps_monitor` | 10ms tick / 1Hz 打印 | 启用 | 排空 GPS 串口 → NMEA/UBX 前端解析 → 打印 fix/经纬高/速度/原始快照 |
+| `app_mavlink_monitor` | 10ms tick / 1Hz 打印 | 启用 | 排空 MAVLink 串口 → v1/v2 帧解析 → 打印心跳/统计 |
+| `app_crsf_monitor` | 10ms tick / 1Hz 打印 | 库中 | CRSF/ELRS 接收机验证，代码在库，当前 `freertos.c` 未实例化 |
 | `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU / 磁力计校准 |
 | `app_led` | 10ms tick | 启用 | 1Hz 状态灯心跳 |
 | `app_uart` / `app_pwm` / `app_adc` | 10ms tick | 默认关闭 | 外设演示（在 `freertos.c` 中注释） |
@@ -231,7 +247,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 | 线程 | 优先级 | 栈 | 周期 | 职责 |
 |------|--------|-----|------|------|
 | `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → 读取磁力计快照 → Mahony 9/6 轴姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
-| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计监控更新（演示应用按需启用） |
+| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计监控、GPS/MAVLink 串口接收验证更新（演示应用按需启用） |
 | `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 
 > 设计取舍：把高频确定性任务（IMU 250Hz）独立成高优先级线程并用绝对节拍 `mw_os_delay_until_ms()`；把不确定耗时的串口输出降到最低优先级，避免日志阻塞拖累姿态解算（曾导致成簇空读）。
@@ -276,10 +292,10 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 
 | 方向 | 规划模块 | 说明 |
 |------|---------|------|
-| 传感器扩展 | `device/baro`（BMP280/MS5611）、`device/gps`（NMEA/UBX）、更多磁力计后端 | 复用 `mag_dev` / `*_dev.h` 抽象模式 |
+| 传感器扩展 | `device/baro`（BMP280/MS5611）、更多磁力计/GPS 后端 | 复用 `mag_dev` / `gps_dev` / `*_dev.h` 抽象模式（`device/gps` NMEA/UBX 已落地） |
 | 飞控核心 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`（混控）、`app_failsafe` | 基于已有姿态输出搭建控制链路 |
-| 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | — |
-| 通信协议 | `protocol/msp`、`protocol/mavlink`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi` |
+| 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | 已有 `device/rc`(CRSF/ELRS)、`device/gps` 接收侧，控制/导航消费待建 |
+| 通信协议 | `protocol/msp`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi`；MAVLink/CRSF 接收已落地于 `device/mavlink`、`device/rc` |
 | 工具扩展 | `utils/filter`（低通）、`utils/ringbuffer`、更多 `algorithm/*` 状态估计算法 | — |
 | OS 封装扩展 | `os_sem` / `os_mutex` / `os_queue` / `os_timer` | 当前仅实现 `os_task`（任务 + 延时） |
 | BSP 扩展 | `bsp_can`、独立 `bsp_timer`/`bsp_dma`/`bsp_int` 模块 | 当前 DMA/中断在各驱动内部处理 |

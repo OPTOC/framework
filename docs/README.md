@@ -28,6 +28,7 @@ STM32F405 飞控框架文档。本目录描述**当前已实现**的框架现状
 | [`middleware/imu_attitude.md`](middleware/imu_attitude.md) | imu_dev 抽象 + ICM-42688 驱动 + Mahony 6/9 轴姿态 |
 | [`middleware/imu_calibration.md`](middleware/imu_calibration.md) | 陀螺零偏 + 加速度六面校准算法与流程 |
 | [`middleware/mag.md`](middleware/mag.md) | 磁力计前后端抽象 + QMC5883 I2C 驱动 + 磁力计校准 |
+| [`middleware/gps.md`](middleware/gps.md) | GPS/GNSS 前后端 + NMEA/UBX 协议解析 + 串口接收验证 |
 | [`middleware/eskf.md`](middleware/eskf.md) | 中间层 ESKF 算法库、观测更新拆分、配置宏与 APP 对接 |
 | [`middleware/logging.md`](middleware/logging.md) | 非阻塞日志系统（环形缓冲 + drain 任务） |
 | [`middleware/param_storage.md`](middleware/param_storage.md) | Flash 参数缓存（双扇区乒乓 + CRC） |

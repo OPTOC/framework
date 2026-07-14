@@ -16,6 +16,9 @@
 | 磁力计校准 | `app_mag_cal` | `defaultTask` | 20ms 采样 / 1Hz 进度 | ✅ 启用 |
 | 磁力计参数 | `app_mag_param` | — | — | ✅ 启用 |
 | 磁力计监控/融合快照 | `app_mag_monitor` + `app_mag_fusion` | `defaultTask` / `imuThread` | 20ms 采样 / 1Hz 打印 | ✅ 启用 |
+| GPS 串口接收验证 | `app_gps_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ✅ 启用 |
+| MAVLink 串口接收验证 | `app_mavlink_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ✅ 启用 |
+| CRSF/ELRS 接收机验证 | `app_crsf_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ⊘ 库中（未实例化） |
 | LED 心跳 | `app_led` | `defaultTask` | 1Hz | ✅ 启用 |
 | 参数集中管理 | `app_param` / `app_pid_param` | `main()` 加载 | — | ✅ 启用 |
 | 非阻塞日志 drain | `mw_log_port_task` | `logTask` | 按需 | ✅ 启用 |
@@ -140,7 +143,26 @@ void app_mag_monitor_update(app_mag_monitor_t *mon);
 
 ---
 
-## 7. 演示应用（默认关闭）
+## 7. 串口协议接收验证（`app_gps_monitor` / `app_mavlink_monitor` / `app_crsf_monitor`）
+
+同一家族的验证应用，统一 `init()`+`update()`：`init` 通过 SerialManager 按协议号查找串口并初始化对应协议后端；`update` 在 `defaultTask` 每 10ms tick 排空一小段串口字节（连续流由底层 UART 中断 FIFO 兜底），逐字节喂给帧解析器，1Hz 打印统计与最近原始字节快照。找不到对应协议串口时打印告警并置为不活动，不影响其他应用。
+
+| 应用 | 串口 | 协议 | 打印要点 |
+|------|------|------|----------|
+| `app_gps_monitor` | Serial3 / UART5（PC12/PD2，115200） | NMEA / UBX（`BSP_GPS_PROTOCOL`，默认 AUTO） | rx/ok/bad/unsup、fix 类型、卫星数、经纬度(1e7)、海拔(mm)、地速/航向、HDOP/PDOP、raw 快照 |
+| `app_mavlink_monitor` | Serial2 / UART6（PC6/PC7，460800） | MAVLink v1/v2 | rx/ok、v1/v2 帧数、心跳、bad_crc/unsupported、sysid/compid/msgid、raw 快照 |
+| `app_crsf_monitor` | 按需挂 Serial（当前 `freertos.c` 未实例化） | CRSF / ELRS | 通道/链路统计（代码在库） |
+
+```c
+void app_gps_monitor_init(app_gps_monitor_t *mon);
+void app_gps_monitor_update(app_gps_monitor_t *mon);
+```
+
+GPS 前端按前后端分离，输出协议无关的定点定位状态；`GPS_PROTOCOL_AUTO` 下 NMEA/UBX 后端并行观察字节流，先出有效帧者被锁定。原始字节快照用于快速判断物理链路是否收到期望协议（NMEA 见 `24`(`$`)，UBX 见 `B5 62`）。详见 [`../middleware/gps.md`](../middleware/gps.md)。
+
+---
+
+## 8. 演示应用（默认关闭）
 
 在 `defaultTask` 中已 `init` 但 `update` 被注释，按需取消注释启用：
 
@@ -152,7 +174,7 @@ void app_mag_monitor_update(app_mag_monitor_t *mon);
 
 ---
 
-## 8. 启动与运行时
+## 9. 启动与运行时
 
 ```
 main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init()
@@ -160,7 +182,8 @@ main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init(
 
 freertos.c 线程：
   imuThread (AboveNormal, 4KB, 4ms)  : app_imu_thread_entry
-  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update + app_mag_fusion publish
+  defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update
+                                       + app_mag_fusion publish + app_gps_monitor/app_mavlink_monitor update
   logTask (Low, 1KB)                 : mw_log_port_task（日志 drain）
 ```
 
