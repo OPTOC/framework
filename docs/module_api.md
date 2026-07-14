@@ -132,7 +132,7 @@ mw_dev_t  mw_get_uart_debug(void);
 mw_dev_t  mw_get_uart2(void);
 app_ret_t mw_uart_send_string(mw_dev_t dev, const char *str, size_t len);
 void      mw_uart_send_char(mw_dev_t dev, char ch);
-int       mw_printf(const char *fmt, ...);    // 重定向到 MW_PRINTF_UART（默认 UART2）
+int       mw_printf(const char *fmt, ...);    // 重定向到 MW_PRINTF_UART（默认 UART1 调试口）
 
 /* PWM（占空比 0~100%） */
 mw_pwm_dev_t mw_get_pwm_motor(void);
@@ -253,7 +253,7 @@ void           mw_log_set_color(bool en);
 void           mw_log_set_file_info(bool en);
 ```
 
-非阻塞后端（`mw_log_port.h`）：`mw_log_port_init()` / `mw_log_port_task()` / `mw_log_port_dropped()`。详见 [`middleware/logging.md`](middleware/logging.md)。
+非阻塞后端（`mw_log_port.h`）：`mw_log_port_init()` / `mw_log_port_task()` / `mw_log_port_dropped()`，物理出口经 `mw_log_port_set_sink()` / `mw_log_port_get_sink()` 在 UART / USB CDC / 双发间切换（默认 `MW_LOG_SINK_USB`）。详见 [`middleware/logging.md`](middleware/logging.md)。
 
 ### 2.8 OS 封装（`os_task.h`）
 

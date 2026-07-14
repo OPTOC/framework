@@ -63,7 +63,7 @@ void mw_init(void)
 | `mw_i2c_stm32` | `mw_i2c_get_sensor/_aux`、`mw_i2c_mem_read/write`、`mw_i2c_is_ready` | 对 device 层使用 7-bit 地址，内部转换为 STM32 HAL 地址 |
 | `mw_imu_stm32` | `mw_get_imu`、`mw_imu_read`、`mw_imu_get_type_name` | 实例化 ICM-42688 + 三态读取，见下 |
 | `mw_mag_stm32` | `mw_get_mag`、`mw_mag_read`、`mw_mag_get_type_name` | 默认实例化 QMC5883，见 [`mag.md`](mag.md) |
-| `mw_log_port` | 日志后端 | 见 [`logging.md`](logging.md) |
+| `mw_log_port` | 日志后端 | 环形缓冲 + drain 任务；出口可选 UART / USB CDC（`CDC_Transmit_FS`）/ 双发。见 [`logging.md`](logging.md) |
 
 ---
 
