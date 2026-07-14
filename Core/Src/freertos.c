@@ -33,6 +33,7 @@
 #include "app_key.h"
 #include "app_mag_cal.h"
 #include "app_mag_monitor.h"
+#include "app_baro_monitor.h"
 #include "app_mavlink_monitor.h"
 #include "app_gps_monitor.h"
 #include "mw_log_port.h"   /* 非阻塞日志 drain 任务入口 */
@@ -67,6 +68,7 @@ static app_adc_t adc_ctrl;
 static app_key_t key_ctrl;
 static app_mag_cal_t mag_cal;
 static app_mag_monitor_t mag_monitor;
+static app_baro_monitor_t baro_monitor;
 static app_mavlink_monitor_t mavlink_monitor;
 static app_gps_monitor_t gps_monitor;
 /* app_imu 已迁移到独立线程 imuThread，自带 app_imu_t 上下文（线程私有） */
@@ -201,6 +203,9 @@ void StartDefaultTask(void *argument)
   /* 初始化磁力计验证应用：默认读取 I2C1 上的 QMC5883，并 1Hz 打印。 */
   app_mag_monitor_init(&mag_monitor);
 
+  /* 初始化气压计验证应用：默认读取 I2C1 上的 SPL06(0x76)，并 1Hz 打印气压/温度/海拔。 */
+  app_baro_monitor_init(&baro_monitor);
+
   /* app_param_test 已关闭（IMU 校准接管按键事件）*/
   /* app_param_test_print_all(); */
   /* app_param_test_install_key_cb(&key_ctrl); */
@@ -239,6 +244,9 @@ void StartDefaultTask(void *argument)
       /* 读取磁力计并 1Hz 打印原始值、校准后 uT 数据。 */
       app_mag_monitor_update(&mag_monitor);
     }
+
+    /* 读取气压计(SPL06)并 1Hz 打印气压/温度/海拔；与磁力计不同地址，同任务顺序访问 I2C。 */
+    app_baro_monitor_update(&baro_monitor);
 
     osDelay(10);  /* 10ms 周期 */
   }

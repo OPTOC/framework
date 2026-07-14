@@ -278,6 +278,34 @@ void mw_mag_set_rotation(mw_rotation_t r);
 mw_rotation_t mw_mag_get_rotation(void);
 
 /* ============================================================
+ * 气压计设备操作
+ * ============================================================ */
+
+/**
+ * @brief 气压计设备句柄（不透明）
+ */
+typedef struct baro_dev_s *mw_baro_dev_t;
+
+/**
+ * @brief 获取主气压计设备（当前默认 SPL06）
+ * @return 气压计设备句柄，未初始化返回 NULL
+ */
+mw_baro_dev_t mw_get_baro(void);
+
+/**
+ * @brief 读取气压计数据
+ * @param dev  气压计设备句柄
+ * @param data 输出数据，实际类型为 baro_data_t（气压 Pa / 温度 ℃ / 海拔 m）
+ * @return APP_OK / APP_NO_DATA / APP_ERR
+ */
+app_ret_t mw_baro_read(mw_baro_dev_t dev, void *data);
+
+/**
+ * @brief 获取气压计设备类型字符串
+ */
+const char *mw_baro_get_type_name(mw_baro_dev_t dev);
+
+/* ============================================================
  * 姿态解算服务（基于 Mahony 互补滤波，支持 6 轴 IMU / 9 轴 IMU+MAG）
  * ============================================================ */
 

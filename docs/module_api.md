@@ -314,6 +314,18 @@ uint32_t serial_manager_find_baudrate(serial_protocol_t protocol, uint8_t instan
 
 `gps_state_t` 采用整数定点：经纬度 deg×1e7、海拔 mm、速度 cm/s、航向 centi-degree。MAVLink/CRSF 接收后端见 `mavlink_receiver.h` / `elrs_receiver.h`。详见 [`middleware/gps.md`](middleware/gps.md)。
 
+### 2.11 气压计（`baro_dev.h` / `mw.h`）
+
+```c
+typedef struct baro_dev_s *mw_baro_dev_t;
+
+mw_baro_dev_t mw_get_baro(void);                       // 当前默认 SPL06/SPA06，未初始化返回 NULL
+app_ret_t     mw_baro_read(mw_baro_dev_t dev, void *data); // data 指向 baro_data_t，三态返回
+const char   *mw_baro_get_type_name(mw_baro_dev_t dev);    // "SPL06" / "SPA06"
+```
+
+`baro_data_t`（`baro_dev.h`）含 `pressure_pa`（Pa）、`temperature_c`（℃）、`altitude_m`（标准大气反推，未做地面校准）、24 位原始值与状态寄存器。后端 SPL06 按芯片 ID 自动识别 SPL06(0x10)/SPA06(0x11)，与磁力计共用 I2C1，地址 0x76。详见 [`middleware/baro.md`](middleware/baro.md)。
+
 ---
 
 ## 三、APP 层 API
@@ -359,6 +371,9 @@ void app_gps_monitor_init(app_gps_monitor_t *mon);       void app_gps_monitor_up
 void app_mavlink_monitor_init(app_mavlink_monitor_t *mon); void app_mavlink_monitor_update(app_mavlink_monitor_t *mon);
 void app_crsf_monitor_init(app_crsf_monitor_t *mon);     void app_crsf_monitor_update(app_crsf_monitor_t *mon);
 
+/* 气压计监控（init + update；~30ms 读，1Hz 打印气压/温度/海拔） */
+void app_baro_monitor_init(app_baro_monitor_t *mon);     void app_baro_monitor_update(app_baro_monitor_t *mon);
+
 /* 按键 */
 void app_key_init(app_key_t *k);
 void app_key_update(app_key_t *k);                     // 10ms tick
@@ -387,7 +402,7 @@ void  app_mixer_write(uint16_t *motors, float out[4]);
 void  app_attitude_update(float thr, float roll, float pitch, float yaw);
 
 /* 传感器扩展 */
-int   baro_read_pressure(...);    // GPS 接收侧已由 gps_dev_* 提供（见 §2.10），此处指导航消费接口
+// 气压计读取已由 mw_baro_read()/baro_dev 提供（见 §2.11），GPS 接收侧由 gps_dev_*（§2.10）；此处留作导航消费接口
 
 /* 通信协议 */
 bsp_ret_t msp_register_cmd(...);  void mavlink_send(...);   // MAVLink/CRSF 目前仅接收解析，发送侧待建

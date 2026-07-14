@@ -18,6 +18,7 @@ APP/
 ├── app_mag_monitor.c/h         # 磁力计 20ms 采样 + 1Hz 监控打印（启用）
 ├── app_mag_fusion.c/h          # 磁力计机体系快照，供 Mahony 9 轴融合（启用）
 │
+├── app_baro_monitor.c/h        # 气压计监控：SPL06/SPA06 读取 + 1Hz 打印（启用）
 ├── app_gps_monitor.c/h         # GPS 串口接收验证：NMEA/UBX 解析 + 1Hz 打印（启用）
 ├── app_mavlink_monitor.c/h     # MAVLink 串口接收验证：v1/v2 帧 + 1Hz 打印（启用）
 ├── app_crsf_monitor.c/h        # CRSF/ELRS 接收机验证（库中，未实例化）
@@ -75,6 +76,7 @@ QMC5883 ──mw_mag_read()──▶ app_mag_monitor(20ms)
                                                 │ 六面校准完成
                                                 ▼
                                    mw_param_save_all() ──▶ Flash
+SPL06/SPA06 ──mw_baro_read()──▶ app_baro_monitor(~30ms) ──补偿──▶ 气压/温度/海拔 1Hz 打印
 GPS(UART5) ─┐
 MAVLink(UART6)─┼─SerialManager─▶ app_*_monitor(defaultTask) ──逐字节──▶ 协议后端解析 ──▶ 1Hz 打印
             ┘  (当前为接收验证链路，尚未接入控制/导航消费)

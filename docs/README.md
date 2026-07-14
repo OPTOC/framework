@@ -29,6 +29,7 @@ STM32F405 飞控框架文档。本目录描述**当前已实现**的框架现状
 | [`middleware/imu_calibration.md`](middleware/imu_calibration.md) | 陀螺零偏 + 加速度六面校准算法与流程 |
 | [`middleware/mag.md`](middleware/mag.md) | 磁力计前后端抽象 + QMC5883 I2C 驱动 + 磁力计校准 |
 | [`middleware/gps.md`](middleware/gps.md) | GPS/GNSS 前后端 + NMEA/UBX 协议解析 + 串口接收验证 |
+| [`middleware/baro.md`](middleware/baro.md) | 气压计前后端 + SPL06/SPA06 驱动 + 补偿/海拔/轮询节拍 |
 | [`middleware/eskf.md`](middleware/eskf.md) | 中间层 ESKF 算法库、观测更新拆分、配置宏与 APP 对接 |
 | [`middleware/logging.md`](middleware/logging.md) | 非阻塞日志系统（环形缓冲 + drain 任务） |
 | [`middleware/param_storage.md`](middleware/param_storage.md) | Flash 参数缓存（双扇区乒乓 + CRC） |
@@ -43,5 +44,5 @@ STM32F405 飞控框架文档。本目录描述**当前已实现**的框架现状
 - **芯片**：STM32F405RGT6（Cortex-M4F，168MHz，1MB Flash）
 - **构建**：Makefile + arm-none-eabi-gcc
 - **RTOS**：FreeRTOS（CMSIS-RTOS v2），三线程（IMU 250Hz / default 10ms / log 最低优先级）
-- **已打通链路**：ICM-42688 → 校准（陀螺+六面）→ Mahony 6/9 轴姿态 + ESKF 名义状态；QMC5883 → 20ms 融合快照 + 1Hz 磁力计监控打印 + 按键触发校准；Flash 参数持久化
+- **已打通链路**：ICM-42688 → 校准（陀螺+六面）→ Mahony 6/9 轴姿态 + ESKF 名义状态；QMC5883 → 20ms 融合快照 + 1Hz 磁力计监控打印 + 按键触发校准；SPL06/SPA06 气压计与 GPS(NMEA/UBX) 接收验证；Flash 参数持久化
 - **分层**：`APP → Middleware（接口 mw.h + 平台 platform/）→ BSP（驱动 + board/）→ HAL/RTOS`

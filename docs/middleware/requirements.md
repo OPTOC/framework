@@ -25,6 +25,7 @@ Middleware/
 │   ├── imu/                   # imu_dev.h 抽象 + icm42688 驱动 + attitude 姿态服务
 │   ├── mag/                   # mag_dev.h 抽象 + qmc5883 后端驱动
 │   ├── gps/                   # gps_dev.h 前端 + gps_nmea/gps_ublox 协议后端
+│   ├── baro/                  # baro_dev.h 前端 + spl06 后端（SPL06/SPA06 自动识别）
 │   ├── serial/                # serial_manager：串口协议表（Serial0..3 映射外设/协议/波特率）
 │   ├── rc/                    # elrs_receiver：CRSF/ELRS 接收机帧解析
 │   ├── mavlink/               # mavlink_receiver：MAVLink v1/v2 帧接收 + CRC
@@ -60,6 +61,7 @@ Middleware/
 - **IMU 三态读取**：`mw_imu_read()` → `APP_OK` / `APP_NO_DATA`（FIFO 本拍空，正常）/ `APP_ERR`（通信错误）。见 [`imu_attitude.md`](imu_attitude.md)。
 - **磁力计前后端与校准**：APP 通过 `mw_get_mag()` / `mw_mag_read()` 访问 `mag_dev` 前端，当前后端为 I2C1(PB8/PB9) 上的 QMC5883；`mag_calibrator` 负责采样去重、覆盖度检查、球拟合和参数输出。见 [`mag.md`](mag.md)。
 - **GPS 前后端与协议识别**：`device/gps` 采用前端 `gps_dev` + NMEA/UBX 后端，输出协议无关的定点定位状态 `gps_state_t`；`GPS_PROTOCOL_AUTO` 下两个后端并行观察字节流，先出有效帧者被锁定。串口经 `device/serial` 的 SerialManager 按协议号 `SERIAL_PROTOCOL_GPS` 查找（当前 Serial3 = UART5，115200）。见 [`gps.md`](gps.md)。
+- **气压计前后端与自动识别**：`device/baro` 采用前端 `baro_dev` + SPL06 后端，`mw_baro_read()` 三态返回 `baro_data_t`（Pa/℃/m）。后端按芯片 ID 自动识别 SPL06(0x10)/SPA06(0x11)，后台连续测量约 32Hz，APP 轮询节拍与之对齐。与磁力计共用 I2C1(PB8/PB9)，地址 0x76。见 [`baro.md`](baro.md)。
 - **串口协议接收（RC/MAVLink/GPS）**：`device/serial` 维护 Serial0..3 到外设/协议/波特率的映射；`device/rc`(CRSF/ELRS)、`device/mavlink`、`device/gps` 为逐字节帧解析后端，APP 侧对应 `app_*_monitor` 验证应用。
 - **ESKF 算法库**：`APP/app_imu` 把已校准、已旋转的 IMU 物理量送入 `Middleware/algorithm/eskf`；算法内部负责数据预处理、预测、观测更新调度、具体观测模型、Kalman 公式和误差注入。见 [`eskf.md`](eskf.md)。
 - **非阻塞日志**：生产者微秒级入环形缓冲，最低优先级 `logTask` 整块 drain，采集线程不被串口阻塞。见 [`logging.md`](logging.md)。
@@ -72,6 +74,7 @@ Middleware/
 - [`imu_calibration.md`](imu_calibration.md) — 校准算法与流程
 - [`mag.md`](mag.md) — 磁力计抽象与 QMC5883 驱动
 - [`gps.md`](gps.md) — GPS/GNSS 前后端与 NMEA/UBX 协议解析
+- [`baro.md`](baro.md) — 气压计前后端与 SPL06/SPA06 驱动
 - [`eskf.md`](eskf.md) — 中间层 ESKF 算法库
 - [`logging.md`](logging.md) — 日志系统
 - [`param_storage.md`](param_storage.md) — 参数存储
@@ -80,7 +83,7 @@ Middleware/
 
 | 方向 | 模块 |
 |------|------|
-| 传感器 | `device/baro`(BMP280/MS5611)、更多 GPS/磁力计后端（`device/gps` NMEA/UBX 已落地） |
+| 传感器 | 更多气压计(BMP280/MS5611)、GPS/磁力计后端（`device/gps` NMEA/UBX、`device/baro` SPL06/SPA06 已落地） |
 | 协议 | `protocol/msp`、`protocol/can`（MAVLink/CRSF 接收已落地于 `device/mavlink`、`device/rc`） |
 | 工具/算法 | `utils/filter`(低通)、`utils/ringbuffer`、更多 `algorithm/*` 观测更新模块 |
 | OS 封装 | `os_sem` / `os_mutex` / `os_queue` / `os_timer`（当前仅 `os_task`） |

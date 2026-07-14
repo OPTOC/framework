@@ -16,6 +16,7 @@
 | 磁力计校准 | `app_mag_cal` | `defaultTask` | 20ms 采样 / 1Hz 进度 | ✅ 启用 |
 | 磁力计参数 | `app_mag_param` | — | — | ✅ 启用 |
 | 磁力计监控/融合快照 | `app_mag_monitor` + `app_mag_fusion` | `defaultTask` / `imuThread` | 20ms 采样 / 1Hz 打印 | ✅ 启用 |
+| 气压计监控 | `app_baro_monitor` | `defaultTask` | ~30ms 读 / 1Hz 打印 | ✅ 启用 |
 | GPS 串口接收验证 | `app_gps_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ✅ 启用 |
 | MAVLink 串口接收验证 | `app_mavlink_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ✅ 启用 |
 | CRSF/ELRS 接收机验证 | `app_crsf_monitor` | `defaultTask` | 10ms 轮询 / 1Hz 打印 | ⊘ 库中（未实例化） |
@@ -162,7 +163,20 @@ GPS 前端按前后端分离，输出协议无关的定点定位状态；`GPS_PR
 
 ---
 
-## 8. 演示应用（默认关闭）
+## 8. 气压计监控（`app_baro_monitor`）
+
+默认读取 I2C1(PB8/PB9) 上的 SPL06-001 / SPA06-003（地址 0x76，与磁力计共用总线，不同地址、同任务顺序访问）。`update` 在 `defaultTask` 中按 ~30ms 读一次（对齐芯片后台约 32Hz 采样，避免过快轮询产生大量 `NODATA`），1Hz 打印读取三态计数、气压(Pa)、温度(℃)、海拔(m)、原始值与状态寄存器。
+
+```c
+void app_baro_monitor_init(app_baro_monitor_t *mon);
+void app_baro_monitor_update(app_baro_monitor_t *mon);
+```
+
+气压计按前后端分离，一颗驱动按芯片 ID 自动识别 SPL06(0x10)/SPA06(0x11)，输出补偿后的 `baro_data_t`；海拔按国际标准大气模型反推，未做地面基准校准。三态返回 `OK/NODATA/ERR` 与 IMU/磁力计一致。详见 [`../middleware/baro.md`](../middleware/baro.md)。
+
+---
+
+## 9. 演示应用（默认关闭）
 
 在 `defaultTask` 中已 `init` 但 `update` 被注释，按需取消注释启用：
 
@@ -174,7 +188,7 @@ GPS 前端按前后端分离，输出协议无关的定点定位状态；`GPS_PR
 
 ---
 
-## 9. 启动与运行时
+## 10. 启动与运行时
 
 ```
 main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init()
@@ -183,7 +197,7 @@ main(): early_heartbeat → HAL_Init → SystemClock(168MHz) → bsp_board_init(
 freertos.c 线程：
   imuThread (AboveNormal, 4KB, 4ms)  : app_imu_thread_entry
   defaultTask (Normal, 2KB, 10ms)    : USB init + app_led/app_key/app_mag_monitor update
-                                       + app_mag_fusion publish + app_gps_monitor/app_mavlink_monitor update
+                                       + app_mag_fusion publish + app_baro_monitor/app_gps_monitor/app_mavlink_monitor update
   logTask (Low, 1KB)                 : mw_log_port_task（日志 drain）
 ```
 

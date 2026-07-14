@@ -227,6 +227,29 @@
 #endif
 
 /* ============================================================
+ * 气压计配置
+ * ============================================================
+ * 当前默认 SPL06 连接到 I2C1 传感器总线（与磁力计同一条总线）：PB8=SCL，PB9=SDA。
+ * SPL06 默认 7-bit 地址 0x76（SDO 拉高则为 0x77）。
+ * 后续新增气压计芯片时，可在平台层按这些宏选择不同后端驱动。
+ */
+#ifndef BSP_BARO_ENABLE
+#define BSP_BARO_ENABLE             1
+#endif
+#ifndef BSP_BARO_DRIVER_SPL06
+#define BSP_BARO_DRIVER_SPL06       1
+#endif
+#ifndef BSP_BARO_SPL06_ADDR_7BIT
+#define BSP_BARO_SPL06_ADDR_7BIT    0x76U
+#endif
+#ifndef BSP_BARO_SPL06_PRES_OSR
+#define BSP_BARO_SPL06_PRES_OSR     SPL06_OSR_8X
+#endif
+#ifndef BSP_BARO_SPL06_TEMP_OSR
+#define BSP_BARO_SPL06_TEMP_OSR     SPL06_OSR_8X
+#endif
+
+/* ============================================================
  * SPI 外设定义
  * ============================================================ */
 

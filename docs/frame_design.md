@@ -84,6 +84,7 @@ framework/
 │   │   ├── mw_i2c_stm32.c/h          # I2C 总线适配（供磁力计等传感器）
 │   │   ├── mw_imu_stm32.c/h          # IMU 设备封装 + 三态读取
 │   │   ├── mw_mag_stm32.c/h          # 磁力计设备封装 + QMC5883 默认实例
+│   │   ├── mw_baro_stm32.c/h         # 气压计设备封装 + SPL06/SPA06 默认实例
 │   │   └── mw_log_port.c/h           # ★ 非阻塞日志后端（环形缓冲 + drain 任务）
 │   ├── device/
 │   │   ├── imu/
@@ -98,6 +99,9 @@ framework/
 │   │   │   ├── gps_dev.c/h           # GPS/GNSS 统一前端 + 协议无关定位状态 gps_state_t
 │   │   │   ├── gps_nmea.c/h          # NMEA 文本后端（GGA/RMC）
 │   │   │   └── gps_ublox.c/h         # u-blox UBX 二进制后端（NAV-PVT/POSLLH/VELNED/SOL）
+│   │   ├── baro/
+│   │   │   ├── baro_dev.h            # 气压计统一前端 + baro_data_t（Pa/℃/m，三态 read）
+│   │   │   └── spl06.c/h             # SPL06-001 / SPA06-003 I2C 后端（按 ID 自动识别）
 │   │   ├── serial/
 │   │   │   └── serial_manager.c/h    # 串口协议表（Serial0..3 → 外设/协议/波特率映射）
 │   │   ├── rc/
@@ -143,6 +147,7 @@ framework/
 │   ├── app_mag_monitor.c/h           # QMC5883 磁力计 20ms 采样 + 1Hz 监控打印
 │   ├── app_mag_fusion.c/h            # 磁力计机体系快照，供 Mahony 9 轴跨线程消费
 │   ├── app_gps_monitor.c/h           # GPS 串口接收验证（Serial3/UART5，1Hz 打印，启用）
+│   ├── app_baro_monitor.c/h          # 气压计接收验证（I2C1 SPL06/SPA06，1Hz 打印，启用）
 │   ├── app_mavlink_monitor.c/h       # MAVLink 串口接收验证（Serial2/UART6，1Hz 打印，启用）
 │   ├── app_crsf_monitor.c/h          # CRSF/ELRS 接收机验证（按需挂 Serial，代码在库）
 │   ├── app_key.c/h                   # 按键应用（事件 → 触发校准）
@@ -194,6 +199,7 @@ framework/
 | `platform/mw_*_stm32.c` | `mw.h` 在 STM32 上的实现（调 BSP） | BSP |
 | `device/imu` | ICM-42688 驱动 + `imu_dev` 抽象 + `attitude` 姿态服务 | `mw_spi` / utils |
 | `device/mag` | `mag_dev` 前端抽象 + QMC5883 I2C 后端驱动 | `mw_i2c` |
+| `device/baro` | `baro_dev` 前端抽象 + SPL06/SPA06 I2C 后端驱动（按 ID 自动识别） | `mw_i2c` |
 | `device/button` | 按键状态机 | `mw_gpio`（句柄由 APP 传入） |
 | `algorithm/eskf` | 中间层状态估计算法库，当前接入校准/旋转后的 IMU 数据做名义状态预测；具体观测模型放在 `obs_update/`（观测更新） | `utils/math` |
 | `storage/param` | Flash 参数缓存（双扇区乒乓 + CRC） | `bsp_flash` |
@@ -219,6 +225,7 @@ framework/
 | `app_imu_param` / `app_mag_param` / `app_pid_param` / `app_param` | 参数 group | 启用 | Flash 持久化注册/加载/保存 |
 | `app_mag_monitor` | 10ms tick 内 20ms 采样 / 1Hz 打印 | 启用 | 读 QMC5883 → 发布 app_mag_fusion 快照 → 打印 raw/uT/cal/状态 |
 | `app_gps_monitor` | 10ms tick / 1Hz 打印 | 启用 | 排空 GPS 串口 → NMEA/UBX 前端解析 → 打印 fix/经纬高/速度/原始快照 |
+| `app_baro_monitor` | 10ms tick（读 ~30ms）/ 1Hz 打印 | 启用 | 读 SPL06/SPA06 → 补偿 → 打印气压/温度/海拔/原始值 |
 | `app_mavlink_monitor` | 10ms tick / 1Hz 打印 | 启用 | 排空 MAVLink 串口 → v1/v2 帧解析 → 打印心跳/统计 |
 | `app_crsf_monitor` | 10ms tick / 1Hz 打印 | 库中 | CRSF/ELRS 接收机验证，代码在库，当前 `freertos.c` 未实例化 |
 | `app_key` | 10ms tick | 启用 | 按键事件 → 转发给 IMU / 磁力计校准 |
@@ -247,7 +254,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 | 线程 | 优先级 | 栈 | 周期 | 职责 |
 |------|--------|-----|------|------|
 | `imuThread` | AboveNormal | 4KB | 4ms（250Hz） | 读 IMU → 校准 → 读取磁力计快照 → Mahony 9/6 轴姿态解算 + ESKF 状态估计 → 1Hz 节流打印 |
-| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计监控、GPS/MAVLink 串口接收验证更新（演示应用按需启用） |
+| `defaultTask` | Normal | 2KB | 10ms | USB 初始化、LED/按键/磁力计/气压计监控、GPS/MAVLink 串口接收验证更新（演示应用按需启用） |
 | `logTask` | Low（最低） | 1KB | 按需 | drain 日志环形缓冲到串口，被高优先级随时抢占 |
 
 > 设计取舍：把高频确定性任务（IMU 250Hz）独立成高优先级线程并用绝对节拍 `mw_os_delay_until_ms()`；把不确定耗时的串口输出降到最低优先级，避免日志阻塞拖累姿态解算（曾导致成簇空读）。
@@ -292,7 +299,7 @@ osKernelInitialize() → MX_FREERTOS_Init() → osKernelStart()
 
 | 方向 | 规划模块 | 说明 |
 |------|---------|------|
-| 传感器扩展 | `device/baro`（BMP280/MS5611）、更多磁力计/GPS 后端 | 复用 `mag_dev` / `gps_dev` / `*_dev.h` 抽象模式（`device/gps` NMEA/UBX 已落地） |
+| 传感器扩展 | 更多气压计（BMP280/MS5611）、磁力计、GPS 后端 | 复用 `mag_dev` / `baro_dev` / `gps_dev` / `*_dev.h` 抽象模式（`device/gps` NMEA/UBX、`device/baro` SPL06/SPA06 已落地） |
 | 飞控核心 | `app_pid`、`app_attitude`（角速率/角度环）、`app_mixer`（混控）、`app_failsafe` | 基于已有姿态输出搭建控制链路 |
 | 指令/导航 | `app_rc`（遥控解析）、`app_mode`（飞行模式）、`app_arm`、`app_pos_ctrl`、`app_gps_rescue` | 已有 `device/rc`(CRSF/ELRS)、`device/gps` 接收侧，控制/导航消费待建 |
 | 通信协议 | `protocol/msp`、`protocol/can(DroneCAN)` | 调用 `bsp_uart`/`bsp_spi`；MAVLink/CRSF 接收已落地于 `device/mavlink`、`device/rc` |

@@ -61,6 +61,7 @@ Middleware/platform/mw_spi_stm32.c \
 Middleware/platform/mw_i2c_stm32.c \
 Middleware/platform/mw_imu_stm32.c \
 Middleware/platform/mw_mag_stm32.c \
+Middleware/platform/mw_baro_stm32.c \
 Middleware/platform/mw_log_port.c \
 Middleware/device/imu/icm42688.c \
 Middleware/device/imu/attitude.c \
@@ -75,6 +76,7 @@ Middleware/algorithm/eskf/obs_update/eskf_obs_gps.c \
 Middleware/algorithm/eskf/obs_update/eskf_obs_mag.c \
 Middleware/device/button/button.c \
 Middleware/device/mag/qmc5883.c \
+Middleware/device/baro/spl06.c \
 Middleware/device/serial/serial_manager.c \
 Middleware/device/rc/elrs_receiver.c \
 Middleware/device/mavlink/mavlink_receiver.c \
@@ -104,6 +106,7 @@ APP/app_key.c \
 APP/app_mag_cal.c \
 APP/app_mag_fusion.c \
 APP/app_mag_monitor.c \
+APP/app_baro_monitor.c \
 APP/app_crsf_monitor.c \
 APP/app_mavlink_monitor.c \
 APP/app_gps_monitor.c \
@@ -230,6 +233,7 @@ C_INCLUDES =  \
 -IMiddleware/device/imu \
 -IMiddleware/device/button \
 -IMiddleware/device/mag \
+-IMiddleware/device/baro \
 -IMiddleware/device/serial \
 -IMiddleware/device/rc \
 -IMiddleware/device/mavlink \
