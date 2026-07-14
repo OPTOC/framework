@@ -110,7 +110,12 @@
 #endif
 
 /* 串口表项格式：ENTRY(id, UART外设, 协议, 波特率, 选项)
- * id 与 SERIALn 概念一致：0/1/2 分别表示 Serial0/Serial1/Serial2。
+ * id 与 SERIALn 概念一致，业务层通过 SerialManager 按协议或 id 查找串口，
+ * 不直接依赖 USARTx：
+ *   Serial0 = USART1 调试/Console；
+ *   Serial1 = USART2 预留；
+ *   Serial2 = USART6 MAVLink/遥控接收验证口；
+ *   Serial3 = UART5  GPS 接收口。
  */
 #define BSP_SERIAL_PORT_TABLE(ENTRY) \
     ENTRY(0, BSP_UART_DEBUG, BSP_SERIAL0_PROTOCOL, BSP_SERIAL0_BAUD, BSP_SERIAL0_OPTIONS) \

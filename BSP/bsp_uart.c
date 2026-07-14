@@ -110,15 +110,15 @@ struct bsp_uart_dev_s {
  * 静态配置区域
  * ============================================================ */
 
-#define BSP_UART_MAX_DEVICES  4
-#define BSP_UART_RX_FIFO_SIZE 512U
+#define BSP_UART_MAX_DEVICES     8U
+#define BSP_UART_ASYNC_BUF_SIZE  256U
+#define BSP_UART_RX_FIFO_SIZE    512U
 
 static struct bsp_uart_dev_s uart_devices[BSP_UART_MAX_DEVICES];
 static uint8_t uart_device_count = 0;
 
-/* DMA 缓冲区对齐 */
-static uint8_t uart_tx_dma_buf[BSP_UART_MAX_DEVICES][256] __attribute__((aligned(4)));
-static uint8_t uart_rx_dma_buf[BSP_UART_MAX_DEVICES][256] __attribute__((aligned(4)));
+/* 异步发送需要在 HAL 完成前保持数据有效，因此为每个 UART 保留独立的发送暂存区。 */
+static uint8_t uart_tx_dma_buf[BSP_UART_MAX_DEVICES][BSP_UART_ASYNC_BUF_SIZE] __attribute__((aligned(4)));
 static uint8_t uart_rx_fifo[BSP_UART_MAX_DEVICES][BSP_UART_RX_FIFO_SIZE];
 static volatile uint16_t uart_rx_fifo_head[BSP_UART_MAX_DEVICES];
 static volatile uint16_t uart_rx_fifo_tail[BSP_UART_MAX_DEVICES];
@@ -436,11 +436,15 @@ bsp_ret_t bsp_uart_send_it(bsp_uart_dev dev, const uint8_t *data, size_t len)
         return BSP_BUSY;
     }
 
-    /* 复制数据到 DMA 缓冲区 */
-    size_t copy_len = (len > 256) ? 256 : len;
-    memcpy(uart_tx_dma_buf[0], data, copy_len);
+    /*
+     * IT 发送返回后 HAL 仍可能继续访问发送缓冲区，不能直接引用调用方临时内存。
+     * 按 UART 设备下标选择独立暂存区，避免多串口异步发送互相覆盖。
+     */
+    uint8_t index = bsp_uart_get_index(dev);
+    size_t copy_len = (len > BSP_UART_ASYNC_BUF_SIZE) ? BSP_UART_ASYNC_BUF_SIZE : len;
+    memcpy(uart_tx_dma_buf[index], data, copy_len);
 
-    HAL_StatusTypeDef status = HAL_UART_Transmit_IT(&dev->handle, uart_tx_dma_buf[0], copy_len);
+    HAL_StatusTypeDef status = HAL_UART_Transmit_IT(&dev->handle, uart_tx_dma_buf[index], copy_len);
     if (status == HAL_OK) {
         dev->tx_busy = 1;
         return BSP_OK;
@@ -453,6 +457,9 @@ bsp_ret_t bsp_uart_receive_it(bsp_uart_dev dev, uint8_t *data, size_t len)
     if (dev == NULL || data == NULL || len == 0) {
         return BSP_ERR;
     }
+    if (len > 0xFFFFU) {
+        return BSP_ERR;
+    }
 
     if (dev->rx_busy) {
         return BSP_BUSY;
@@ -462,11 +469,11 @@ bsp_ret_t bsp_uart_receive_it(bsp_uart_dev dev, uint8_t *data, size_t len)
     dev->rx_len   = len;
     dev->rx_count = 0;
 
-    /* 复制到 DMA 缓冲区 */
-    size_t copy_len = (len > 256) ? 256 : len;
-    memcpy(uart_rx_dma_buf[0], data, copy_len);
-
-    HAL_StatusTypeDef status = HAL_UART_Receive_IT(&dev->handle, uart_rx_dma_buf[0], copy_len);
+    /*
+     * 接收缓冲区由调用方提供并保持到 RX_COMPLETE 回调结束。
+     * 直接让 HAL 写入该缓冲区，避免先前使用内部暂存区时回调拿不到实际数据。
+     */
+    HAL_StatusTypeDef status = HAL_UART_Receive_IT(&dev->handle, data, (uint16_t)len);
     if (status == HAL_OK) {
         dev->rx_busy = 1;
         return BSP_OK;
@@ -484,11 +491,15 @@ bsp_ret_t bsp_uart_send_dma(bsp_uart_dev dev, const uint8_t *data, size_t len)
         return BSP_BUSY;
     }
 
-    /* 复制数据到 DMA 缓冲区 */
-    size_t copy_len = (len > 256) ? 256 : len;
-    memcpy(uart_tx_dma_buf[0], data, copy_len);
+    /*
+     * DMA 发送同样要求源缓冲区在传输完成前保持有效。
+     * 每个 UART 使用独立暂存区，避免 UART5/UART6 等并发发送时覆盖。
+     */
+    uint8_t index = bsp_uart_get_index(dev);
+    size_t copy_len = (len > BSP_UART_ASYNC_BUF_SIZE) ? BSP_UART_ASYNC_BUF_SIZE : len;
+    memcpy(uart_tx_dma_buf[index], data, copy_len);
 
-    HAL_StatusTypeDef status = HAL_UART_Transmit_DMA(&dev->handle, uart_tx_dma_buf[0], copy_len);
+    HAL_StatusTypeDef status = HAL_UART_Transmit_DMA(&dev->handle, uart_tx_dma_buf[index], copy_len);
     if (status == HAL_OK) {
         dev->tx_busy = 1;
         return BSP_OK;
@@ -501,6 +512,9 @@ bsp_ret_t bsp_uart_receive_dma(bsp_uart_dev dev, uint8_t *data, size_t len)
     if (dev == NULL || data == NULL || len == 0) {
         return BSP_ERR;
     }
+    if (len > 0xFFFFU) {
+        return BSP_ERR;
+    }
 
     if (dev->rx_busy) {
         return BSP_BUSY;
@@ -510,11 +524,11 @@ bsp_ret_t bsp_uart_receive_dma(bsp_uart_dev dev, uint8_t *data, size_t len)
     dev->rx_len   = len;
     dev->rx_count = 0;
 
-    /* 复制到 DMA 缓冲区 */
-    size_t copy_len = (len > 256) ? 256 : len;
-    memcpy(uart_rx_dma_buf[0], data, copy_len);
-
-    HAL_StatusTypeDef status = HAL_UART_Receive_DMA(&dev->handle, uart_rx_dma_buf[0], copy_len);
+    /*
+     * DMA 接收直接写入调用方缓冲区；调用方必须保证缓冲区生命周期覆盖整个传输。
+     * STM32F4 无数据 Cache，一般不需要额外做 Cache clean/invalidate。
+     */
+    HAL_StatusTypeDef status = HAL_UART_Receive_DMA(&dev->handle, data, (uint16_t)len);
     if (status == HAL_OK) {
         dev->rx_busy = 1;
         return BSP_OK;
@@ -547,6 +561,17 @@ void bsp_uart_irq_handler(USART_TypeDef *instance)
 {
     struct bsp_uart_dev_s *dev = bsp_uart_find_by_instance(instance);
     if (dev == NULL) {
+        return;
+    }
+
+    if ((dev->tx_busy && dev->tx_mode == BSP_UART_MODE_IT) ||
+        (dev->rx_busy && dev->rx_mode == BSP_UART_MODE_IT)) {
+        /*
+         * 用户显式启动 HAL IT 发送/接收时，中断必须交给 HAL 状态机处理。
+         * 否则 BSP FIFO 会先读取 DR 清掉 RXNE，导致 HAL 接收不到数据，
+         * RX_COMPLETE 回调也就不会按预期触发。
+         */
+        HAL_UART_IRQHandler(&dev->handle);
         return;
     }
 

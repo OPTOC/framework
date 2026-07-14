@@ -319,9 +319,10 @@ uint32_t serial_manager_find_baudrate(serial_protocol_t protocol, uint8_t instan
 ```c
 typedef struct baro_dev_s *mw_baro_dev_t;
 
-mw_baro_dev_t mw_get_baro(void);                       // 当前默认 SPL06/SPA06，未初始化返回 NULL
-app_ret_t     mw_baro_read(mw_baro_dev_t dev, void *data); // data 指向 baro_data_t，三态返回
-const char   *mw_baro_get_type_name(mw_baro_dev_t dev);    // "SPL06" / "SPA06"
+mw_baro_dev_t mw_get_baro(void);                    // 当前默认 SPL06/SPA06，未初始化返回 NULL
+app_ret_t     mw_baro_read(mw_baro_dev_t dev,
+                           void *data);             // data 指向 baro_data_t，三态返回
+const char   *mw_baro_get_type_name(mw_baro_dev_t dev); // "SPL06" / "SPA06"
 ```
 
 `baro_data_t`（`baro_dev.h`）含 `pressure_pa`（Pa）、`temperature_c`（℃）、`altitude_m`（标准大气反推，未做地面校准）、24 位原始值与状态寄存器。后端 SPL06 按芯片 ID 自动识别 SPL06(0x10)/SPA06(0x11)，与磁力计共用 I2C1，地址 0x76。详见 [`middleware/baro.md`](middleware/baro.md)。
@@ -367,12 +368,16 @@ void app_mag_fusion_invalidate(uint32_t timestamp_ms);
 bool app_mag_fusion_get_snapshot(app_mag_fusion_sample_t *out);
 
 /* 串口协议接收验证（init + update；1Hz 打印统计与原始快照） */
-void app_gps_monitor_init(app_gps_monitor_t *mon);       void app_gps_monitor_update(app_gps_monitor_t *mon);
-void app_mavlink_monitor_init(app_mavlink_monitor_t *mon); void app_mavlink_monitor_update(app_mavlink_monitor_t *mon);
-void app_crsf_monitor_init(app_crsf_monitor_t *mon);     void app_crsf_monitor_update(app_crsf_monitor_t *mon);
+void app_gps_monitor_init(app_gps_monitor_t *mon);
+void app_gps_monitor_update(app_gps_monitor_t *mon);
+void app_mavlink_monitor_init(app_mavlink_monitor_t *mon);
+void app_mavlink_monitor_update(app_mavlink_monitor_t *mon);
+void app_crsf_monitor_init(app_crsf_monitor_t *mon);
+void app_crsf_monitor_update(app_crsf_monitor_t *mon);
 
 /* 气压计监控（init + update；~30ms 读，1Hz 打印气压/温度/海拔） */
-void app_baro_monitor_init(app_baro_monitor_t *mon);     void app_baro_monitor_update(app_baro_monitor_t *mon);
+void app_baro_monitor_init(app_baro_monitor_t *mon);
+void app_baro_monitor_update(app_baro_monitor_t *mon);
 
 /* 按键 */
 void app_key_init(app_key_t *k);

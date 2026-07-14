@@ -197,8 +197,15 @@ bsp_ret_t bsp_board_init(void);   // 板级总初始化（main.c 调用）
 |------|----------|------|
 | LED_STATUS / LED_ERROR | PA13 / PA14 | 占用 SWD，启动时释放 |
 | BTN_USER | PB10 | 与 I2C2 SCL 复用 |
-| UART1(DEBUG) / UART2 | PA9·PA10 / PA2·PA3 | 115200 |
+| UART1(DEBUG) / UART2 | PA9·PA10 / PA2·PA3 | Serial0 Console 115200 / Serial1 预留 115200 |
+| UART6(MAVLink) | PC6·PC7 | Serial2，默认 `SERIAL_PROTOCOL_MAVLINK`，460800 |
+| UART5(GPS) | PC12·PD2 | Serial3，默认 `SERIAL_PROTOCOL_GPS`，115200，NMEA/UBX AUTO |
 | PWM MOTOR / SERVO | PB6 / PB7（TIM4） | 400Hz |
 | ADC 电池 | PB0 / PB1（ADC1） | — |
-| I2C1 / I2C2 | PB8·PB9 / PB10·PB11 | I2C1 带 DMA |
+| I2C1 / I2C2 | PB8·PB9 / PB10·PB11 | I2C1 带 DMA；当前挂 QMC5883 与 SPL06/SPA06 |
 | SPI1(IMU) / SPI2 | PA5·6·7 CS=PA4 / PB13·14·15 | SPI1 带 DMA |
+
+串口协议通过 `BSP_SERIAL_PORT_TABLE` 统一注册到 SerialManager。APP 应按
+`SERIAL_PROTOCOL_*` 查找串口，而不是硬编码 USART/UART 外设；切换 MAVLink、
+GPS、CRSF/ELRS 等协议时优先修改 `BSP_SERIALn_PROTOCOL` / `BSP_SERIALn_BAUD`
+这类板级宏。
